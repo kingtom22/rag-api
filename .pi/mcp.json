@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "docs-langchain": {
+      "url": "https://docs.langchain.com/mcp",
+      "description": "Conceptual guides, how-tos, tutorials, and product docs for LangChain, LangGraph, and LangSmith"
+    },
+    "reference-langchain": {
+      "url": "https://reference.langchain.com/mcp",
+      "description": "API reference: classes, methods, parameters, and signatures for all LangChain packages"
+    }
+  }
+}
