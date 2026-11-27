@@ -7,13 +7,23 @@ from rag_api.config import Settings
 
 def test_defaults(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # a tmp-ben nincs .env
-    for name in ("SOURCE_DIR", "MARKDOWN_DIR", "API_HOST", "API_PORT"):
+    for name in ("SOURCE_DIR", "MARKDOWN_DIR", "API_HOST", "API_PORT", "ENGINE_TAG", "ENGINE_DIR"):
         monkeypatch.delenv(name, raising=False)
     settings = Settings()
     assert settings.source_dir == Path("source")
     assert settings.markdown_dir == Path("data/markdown")
     assert settings.api_host == "127.0.0.1"
     assert settings.api_port == 8000
+    assert settings.engine_tag == "b12816"
+    assert settings.engine_dir == Path("tools/llama-cpp")
+
+
+def test_engine_env_override(monkeypatch):
+    monkeypatch.setenv("ENGINE_TAG", "b9999")
+    monkeypatch.setenv("ENGINE_DIR", "C:/motor")
+    settings = Settings()
+    assert settings.engine_tag == "b9999"
+    assert settings.engine_dir == Path("C:/motor")
 
 
 def test_env_override(monkeypatch):

@@ -1,7 +1,10 @@
 """run_convert (CLI-mag) tesztek tmp forrás- és célkönyvtárral."""
 
-from rag_api.cli import run_convert
+import rag_api.cli as cli
+from rag_api.cli import run_convert, run_engine_download
 from rag_api.config import Settings
+from rag_api.engine.detect import EngineError
+from rag_api.engine.download import InstallResult
 
 VALID_HTML = """\
 <html><body>
@@ -60,3 +63,56 @@ def test_hianyzo_forraskonyvtar(tmp_path, capsys):
     code = run_convert(Settings(source_dir=tmp_path / "nincs", markdown_dir=tmp_path / "out"))
     assert code == 1
     assert "nem létezik" in capsys.readouterr().err
+
+
+# --- engine download (mockolt telepítővel) ---
+
+def fake_result(tmp_path, reused=False):
+    return InstallResult(
+        tag="b12816",
+        install_dir=tmp_path / "b12816",
+        llama_server=tmp_path / "b12816" / "llama-server.exe",
+        assets=("llama-b12816-bin-win-vulkan-x64.zip",),
+        total_bytes=5 * 1024 * 1024,
+        reused=reused,
+    )
+
+
+def test_engine_download_sikeres(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "install_engine", lambda settings, **kw: fake_result(tmp_path))
+    assert run_engine_download(Settings(engine_dir=tmp_path)) == 0
+    out = capsys.readouterr().out
+    assert "Kész: b12816" in out
+    assert "llama-b12816-bin-win-vulkan-x64.zip" in out  # asset neve
+    assert "5.0 MB" in out  # méret
+    assert "llama-server" in out  # bináris elérési útja
+
+
+def test_engine_download_ujrafelhasznalas(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(
+        cli, "install_engine", lambda settings, **kw: fake_result(tmp_path, reused=True)
+    )
+    assert run_engine_download(Settings(engine_dir=tmp_path)) == 0
+    assert "már letöltve" in capsys.readouterr().out
+
+
+def test_engine_download_backend_es_force_atadas(tmp_path, monkeypatch):
+    captured = {}
+
+    def spy(settings, *, backend_override=None, force=False):
+        captured.update(backend_override=backend_override, force=force)
+        return fake_result(tmp_path)
+
+    monkeypatch.setattr(cli, "install_engine", spy)
+    assert run_engine_download(Settings(engine_dir=tmp_path), backend="vulkan", force=True) == 0
+    assert captured == {"backend_override": "vulkan", "force": True}
+    assert run_engine_download(Settings(engine_dir=tmp_path)) == 0  # auto → None
+
+
+def test_engine_download_hiba(tmp_path, capsys, monkeypatch):
+    def raise_engine(settings, **kw):
+        raise EngineError("A GitHub API nem elérhető (teszt)")
+
+    monkeypatch.setattr(cli, "install_engine", raise_engine)
+    assert run_engine_download(Settings(engine_dir=tmp_path)) == 1
+    assert "HIBA" in capsys.readouterr().err

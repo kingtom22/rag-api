@@ -13,4 +13,7 @@ data/*
 !data/markdown/
 data/markdown/*
 !data/markdown/HUMANS.md
+
+# Lokális modellmotor (reprodukálható a rag-api engine download paranccsal)
+tools/
 .firecrawl/

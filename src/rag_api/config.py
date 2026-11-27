@@ -21,3 +21,6 @@ class Settings(BaseSettings):
     markdown_dir: Path = Path("data/markdown")
     api_host: str = "127.0.0.1"
     api_port: int = 8000
+    # A lokális modellmotor (llama.cpp) rögzített release tagje — reprodukálhatóság.
+    engine_tag: str = "b12816"
+    engine_dir: Path = Path("tools/llama-cpp")
