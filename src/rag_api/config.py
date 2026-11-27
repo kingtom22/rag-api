@@ -19,3 +19,5 @@ class Settings(BaseSettings):
 
     source_dir: Path = Path("source")
     markdown_dir: Path = Path("data/markdown")
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
