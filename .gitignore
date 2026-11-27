@@ -13,3 +13,4 @@ data/*
 !data/markdown/
 data/markdown/*
 !data/markdown/HUMANS.md
+.firecrawl/
