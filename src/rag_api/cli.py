@@ -6,10 +6,16 @@ import sys
 from rag_api.config import Settings
 from rag_api.engine.detect import EngineError
 from rag_api.engine.download import install_engine
+from rag_api.models import ModelError, download_model
 from rag_api.ingestion.convert import convert_html
 
 
 def main() -> None:
+    # Windows pipe/konzol cp1252 kódolása mellett a magyar ő, ű jelek
+    # UnicodeEncodeError-t okoznának; a nem kódolható karaktert ?-re cseréljük.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(
         prog="rag-api",
         description="RAG backend — magyar munkajogi korpusz előkészítése és kiszolgálása",
@@ -30,6 +36,26 @@ def main() -> None:
     download_parser.add_argument(
         "--force", action="store_true", help="Újraletöltés, ha a motor már letöltve van"
     )
+    model_parser = subparsers.add_parser("model", help="Modellfájlok (GGUF) kezelése")
+    model_subparsers = model_parser.add_subparsers(dest="model_command", required=True)
+    model_download_parser = model_subparsers.add_parser(
+        "download",
+        help="A pinált embedding modell letöltése (az LLM letöltés még nem implementált)",
+    )
+    model_download_parser.add_argument(
+        "target",
+        nargs="?",
+        choices=("embedding", "llm"),
+        default=None,
+        help=(
+            "Mit töltsön le: embedding vagy llm; hiányában a use_local_llm "
+            "dönt (alap: embedding)"
+        ),
+    )
+    model_download_parser.add_argument(
+        "--force", action="store_true", help="Újraletöltés, ha a modell már megvan"
+    )
+    serve_parser = subparsers.add_parser("serve", help="Az API indítása induláskori végpont-ellenőrzéssel")
     args = parser.parse_args()
     if args.command == "convert":
         sys.exit(run_convert(Settings()))
@@ -39,6 +65,69 @@ def main() -> None:
                 Settings(), backend=args.backend, force=args.force
             )
         )
+    if args.command == "model" and args.model_command == "download":
+        sys.exit(run_model_download(Settings(), target=args.target, force=args.force))
+    if args.command == "serve":
+        sys.exit(run_serve(Settings()))
+
+
+def run_model_download(settings: Settings, *, target: str | None = None, force: bool = False) -> int:
+    """A pinált modell letöltése; a target defaultját a use_local_llm dönti.
+
+    Az `llm` target — az LLM letöltés implementálásáig — letöltés nélkül,
+    érthető hibával zár (a README továbbfejlesztési lehetőségként dokumentálja).
+    """
+    if target is None:
+        if settings.use_local_llm:
+            print(
+                "HIBA: a default target az LLM modellt is igényelné "
+                "(use_local_llm=true), de az LLM letöltése még nem implementált. "
+                "Explicit letöltés: rag-api model download embedding",
+                file=sys.stderr,
+            )
+            return 1
+        target = "embedding"
+    if target == "llm":
+        print(
+            "HIBA: az LLM modell letöltése még nem implementált "
+            "(továbbfejlesztési lehetőség). Jelenleg csak az embedding modell "
+            "tölthető: rag-api model download embedding",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        result = download_model(settings, force=force)
+    except ModelError as error:
+        print(f"HIBA: {error}", file=sys.stderr)
+        return 1
+    if result.reused:
+        print(f"A modell már letöltve ({result.file}): {result.target}")
+        return 0
+    print(f"Kész: {result.file} letöltve ide: {result.target}")
+    print(f"  forrás: {result.repo}@{result.revision[:12]}")
+    print(f"  méret: {result.size_bytes / (1024 * 1024):.1f} MB (sha256 ellenőrizve)")
+    return 0
+
+
+def run_serve(settings: Settings) -> int:
+    """Preflight, majd az API indítása a Settings cím-portjén (D8).
+
+    Preflight-hiba esetén az app importálása és indítása sem történik meg.
+    """
+    from rag_api.serve import ServePreflightError, run_preflight
+
+    try:
+        report = run_preflight(settings)
+    except ServePreflightError as error:
+        print(f"HIBA: {error}", file=sys.stderr)
+        return 1
+    for warning in report.warnings:
+        print(f"FIGYELMEZTETÉS: {warning}", file=sys.stderr)
+    print(f"Preflight ok: {', '.join(report.checked)}")
+    import uvicorn
+
+    uvicorn.run("rag_api.api.app:app", host=settings.api_host, port=settings.api_port)
+    return 0
 
 
 def run_engine_download(settings: Settings, *, backend: str = "auto", force: bool = False) -> int:

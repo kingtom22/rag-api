@@ -24,3 +24,16 @@ class Settings(BaseSettings):
     # A lokális modellmotor (llama.cpp) rögzített release tagje — reprodukálhatóság.
     engine_tag: str = "b12816"
     engine_dir: Path = Path("tools/llama-cpp")
+    # GGUF modellfájl pin-ek (Hugging Face) — reprodukálhatóság, mint az ENGINE_TAG.
+    models_dir: Path = Path("tools/models")
+    embedding_model_repo: str = "Qwen/Qwen3-Embedding-0.6B-GGUF"
+    embedding_model_file: str = "Qwen3-Embedding-0.6B-Q8_0.gguf"
+    embedding_model_revision: str = "370f27d7550e0def9b39c1f16d3fbaa13aa67728"
+    # A lokális LLM kapcsolója: a `model download` defaultját és a serve
+    # preflightot befolyásolja (az LLM letöltés még nincs implementálva).
+    use_local_llm: bool = False
+    # Modell-végpontok (a `rag-api serve` preflight ellenőrzi őket).
+    embedding_endpoint: str = "http://127.0.0.1:8081"
+    llm_endpoint: str = "http://127.0.0.1:8082"
+    # Titok: szándékosan default nélkül; üres = nincs beállítva.
+    api_key: str = ""

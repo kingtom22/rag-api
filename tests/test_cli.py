@@ -1,10 +1,11 @@
 """run_convert (CLI-mag) tesztek tmp forrás- és célkönyvtárral."""
 
 import rag_api.cli as cli
-from rag_api.cli import run_convert, run_engine_download
+from rag_api.cli import run_convert, run_engine_download, run_model_download
 from rag_api.config import Settings
 from rag_api.engine.detect import EngineError
 from rag_api.engine.download import InstallResult
+from rag_api.models import ModelDownloadResult, ModelError
 
 VALID_HTML = """\
 <html><body>
@@ -116,3 +117,138 @@ def test_engine_download_hiba(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "install_engine", raise_engine)
     assert run_engine_download(Settings(engine_dir=tmp_path)) == 1
     assert "HIBA" in capsys.readouterr().err
+
+
+# --- model download (mockolt letöltővel) ---
+
+def fake_model_result(tmp_path, reused=False):
+    return ModelDownloadResult(
+        repo="Qwen/Qwen3-Embedding-0.6B-GGUF",
+        revision="rev0123456789",
+        file="Qwen3-Embedding-0.6B-Q8_0.gguf",
+        target=tmp_path / "models" / "x.gguf",
+        size_bytes=609 * 1024 * 1024,
+        reused=reused,
+    )
+
+
+def test_model_download_default_embedding(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "download_model", lambda settings, **kw: fake_model_result(tmp_path))
+    assert run_model_download(Settings(models_dir=tmp_path)) == 0
+    out = capsys.readouterr().out
+    assert "Kész" in out
+    assert "Q8_0.gguf" in out
+    assert "sha256 ellenőrizve" in out
+
+
+def test_model_download_default_use_local_llm_le_hiba(tmp_path, capsys, monkeypatch):
+    def bocteszt(settings, **kw):
+        raise AssertionError("nem implementált eset nem hívhat letöltést")
+
+    monkeypatch.setattr(cli, "download_model", bocteszt)
+    settings = Settings(models_dir=tmp_path, use_local_llm=True)
+    assert run_model_download(settings) == 1
+    assert "még nem implementált" in capsys.readouterr().err
+
+
+def test_model_download_explicit_embedding(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "download_model", lambda settings, **kw: fake_model_result(tmp_path))
+    assert run_model_download(Settings(models_dir=tmp_path), target="embedding") == 0
+    assert "Kész" in capsys.readouterr().out
+
+
+def test_model_download_explicit_llm_hiba(tmp_path, capsys, monkeypatch):
+    def bocteszt(settings, **kw):
+        raise AssertionError("nem implementált eset nem hívhat letöltést")
+
+    monkeypatch.setattr(cli, "download_model", bocteszt)
+    assert run_model_download(Settings(models_dir=tmp_path), target="llm") == 1
+    err = capsys.readouterr().err
+    assert "még nem implementált" in err
+    assert "továbbfejlesztési" in err
+
+
+def test_model_download_ujrafelhasznalas(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(
+        cli, "download_model", lambda settings, **kw: fake_model_result(tmp_path, reused=True)
+    )
+    assert run_model_download(Settings(models_dir=tmp_path)) == 0
+    assert "már letöltve" in capsys.readouterr().out
+
+
+def test_model_download_hiba(tmp_path, capsys, monkeypatch):
+    def raise_model(settings, **kw):
+        raise ModelError("A letöltés megszakadt (teszt)")
+
+    monkeypatch.setattr(cli, "download_model", raise_model)
+    assert run_model_download(Settings(models_dir=tmp_path)) == 1
+    assert "HIBA" in capsys.readouterr().err
+
+
+def test_main_cseréli_a_kódolhatatlan_jeleket(monkeypatch):
+    """A main() állítsa be az errors="replace"-et mindkét streamre (ő, ű miatt)."""
+    import io
+
+    class FakeStream(io.StringIO):
+        def __init__(self):
+            super().__init__()
+            self.cfg = None
+
+        def reconfigure(self, **kw):
+            self.cfg = kw
+
+    out, err = FakeStream(), FakeStream()
+    monkeypatch.setattr(cli.sys, "stdout", out)
+    monkeypatch.setattr(cli.sys, "stderr", err)
+    monkeypatch.setattr("sys.argv", ["rag-api", "model", "download", "llm"])
+    try:
+        cli.main()
+        code = None
+    except SystemExit as exit_exc:
+        code = exit_exc.code
+    assert code == 1
+    assert out.cfg == {"errors": "replace"}
+    assert err.cfg == {"errors": "replace"}
+    assert "nem implementált" in err.getvalue()
+
+
+# --- serve (mockolt preflighttal és uvicornnal) ---
+
+def test_serve_preflight_hiba_nem_inditja_az_appot(tmp_path, capsys, monkeypatch):
+    from rag_api.serve import ServePreflightError
+
+    monkeypatch.setattr(
+        "rag_api.serve.run_preflight",
+        lambda settings: (_ for _ in ()).throw(ServePreflightError("A modell-végpont nem elérhető: http://x")),
+    )
+
+    def bocteszt(*args, **kw):
+        raise AssertionError("preflight-hiba esetén az app nem indíthat el")
+
+    monkeypatch.setattr("uvicorn.run", bocteszt)
+    assert cli.run_serve(Settings(api_host="127.0.0.1", api_port=8000)) == 1
+    err = capsys.readouterr().err
+    assert "HIBA" in err
+    assert "nem elérhető" in err
+
+
+def test_serve_sikeres_inditas_figyelmeztetessel(tmp_path, capsys, monkeypatch):
+    from rag_api.serve import PreflightReport
+
+    report = PreflightReport(
+        checked=("http://127.0.0.1:8081",),
+        warnings=("Az API kulcs nincs beállítva (API_KEY)",),
+    )
+    monkeypatch.setattr("rag_api.serve.run_preflight", lambda settings: report)
+    captured = {}
+
+    def fake_run(config, *, host, port):
+        captured.update(config=config, host=host, port=port)
+
+    monkeypatch.setattr("uvicorn.run", fake_run)
+    settings = Settings(api_host="0.0.0.0", api_port=9000)
+    assert cli.run_serve(settings) == 0
+    out = capsys.readouterr()
+    assert "Preflight ok" in out.out
+    assert "FIGYELMEZTETÉS" in out.err
+    assert captured == {"config": "rag_api.api.app:app", "host": "0.0.0.0", "port": 9000}
