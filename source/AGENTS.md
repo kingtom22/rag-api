@@ -1,8 +1,9 @@
-# Forrásdokumentumok — magyar munkajogi korpusz
+# AGENTS.md — source/
 
-Nyers forrásanyag a RAG-korpuszhoz: a magyar munkajog magot adó törvényei,
-**hatályos, egységes szerkezetű szöveggént**, a net.jogtar.hu ingyenes
-Hatályos Jogszabályok Gyűjteményéből letöltve (2026. november).
+Forrásdokumentumok — magyar munkajogi korpusz. Nyers forrásanyag a RAG-korpuszhoz:
+a magyar munkajog magot adó törvényei, **hatályos, egységes szerkezetű szöveggént**,
+a net.jogtar.hu ingyenes Hatályos Jogszabályok Gyűjteményéből letöltve
+(2026. november).
 
 ## Letöltött dokumentumok
 
@@ -26,8 +27,9 @@ Letöltési URL-ek: `https://net.jogtar.hu/getpdf?docid=<docid>` (PDF) és
 - **`html/`** — a jogszabály HTML-oldala. **Figyelem: a net.jogtar HTML-nézete
   nagy jogszabálynál csak az 1. „weboldalt” tartalmazza** (pl. az Mt.-nél kb. a
   §150-ig), a teljes szöveg a PDF-ben van. A HTML-emel jelentős oldalszerkezeti
-  elemeket (menü, hirdetés-konfiguráció) is tartalmaz — ez a HTML→markdown
-  konverzió demonstrálásának kiindulópontja, nem a korpusz végleges formátuma.
+  elemeket (menü, hirdetés-konfiguráció) is tartalmaz — a 2026-11-26-i döntés
+  szerint a korpusz mégis kizárólag ebből készül (a részletek a
+  `src/rag_api/AGENTS.md`-ben), a PDF-ek tartalékforrásként maradnak meg.
 - A törvényszöveg maga nem szerzői jogi védelem alatt áll; a hatályos, egységes
   szerkezetű szöveg szerkesztése a Wolters Kluwer (net.jogtar) munkája, ingyenesen
   elérhető. Hivatalos alternatíva a Nemzeti Jogszabálytár (njt.jog.gov.hu).
