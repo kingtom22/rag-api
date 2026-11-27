@@ -5,3 +5,5 @@ az agent ne írja felül, csak akkor vegye figyelembe, ha kifejezetten hivatkozo
 
 (Ez a mappa a `rag-api convert` kimenete — a tartalma újragenerálható, ezért
 csak ez a jegyzetfájl verziókezelt belőle.)
+
+Ide kerülnek a markdownba konvertált fájlok ez inkább demonstráció az adatelőkészítésre, az előkészített adatok a /source/markdown alatt verziókövetve megtalálhatóak
