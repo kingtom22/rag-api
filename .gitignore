@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Környezet és titkok
+.venv/
+.env
+
+# Konverziós artifactok (reprodukálhatók a rag-api convert paranccsal);
+# kivétel a data/markdown/HUMANS.md jegyzetfájl — verziókezelte
+data/*
+!data/markdown/
+data/markdown/*
+!data/markdown/HUMANS.md
