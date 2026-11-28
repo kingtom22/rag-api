@@ -257,15 +257,18 @@ def test_serve_sikeres_inditas_figyelmeztetessel(tmp_path, capsys, monkeypatch):
     build_index(settings, FakeEmbeddings())  # a guard ehhez az indexhez enged el
     captured = {}
 
-    def fake_run(config, *, host, port):
-        captured.update(config=config, host=host, port=port)
+    def fake_run(config, **kwargs):
+        captured.update(config=config, **kwargs)
 
     monkeypatch.setattr("uvicorn.run", fake_run)
     assert cli.run_serve(settings) == 0
     out = capsys.readouterr()
     assert "Preflight ok" in out.out
     assert "FIGYELMEZTETÉS" in out.err
-    assert captured == {"config": "rag_api.api.app:app", "host": "0.0.0.0", "port": 9000}
+    assert captured == {
+        "config": "rag_api.api.app:app", "host": "0.0.0.0", "port": 9000,
+        "limit_concurrency": 20,
+    }
 
 
 def test_serve_index_hiba_nem_inditja_az_appot(tmp_path, capsys, monkeypatch):

@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 class QuestionIn(BaseModel):
     """A kérdés-válasz kérés törzse."""
 
-    question: str = Field(min_length=1, description="A felhasználó kérdése")
+    question: str = Field(min_length=1, max_length=1000, description="A felhasználó kérdése")
 
     @field_validator("question")
     @classmethod

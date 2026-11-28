@@ -140,7 +140,10 @@ def run_serve(settings: Settings) -> int:
         return 1
     import uvicorn
 
-    uvicorn.run("rag_api.api.app:app", host=settings.api_host, port=settings.api_port)
+    uvicorn.run(
+        "rag_api.api.app:app", host=settings.api_host, port=settings.api_port,
+        limit_concurrency=20,  # ~20 egyidejű kérés fér rá az egy workerre, fölötte 503
+    )
     return 0
 
 

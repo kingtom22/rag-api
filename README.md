@@ -60,6 +60,9 @@ Jelenleg a dokumentumok így vannak hivatkozava, de ezt úgy lehetne fejleszteni
    igény esetén éri meg.
 <!-- END AI generated -->
 
+## query generálás
+További fejlesztési lehetőség lenne hogy ne a kérdést vektorizáljuk hanem adjuk oda egy langgraph agent-nek és adjunk neki egy kereső toolt ahol tud kulcsszavas keresését is csinálni és vektoros keresését is csinálni és az alapján válaszoljon a kérdésre.
+
 ## 5. Konkurens felhasználók és skálázhatóság + válaszok
 
 - Kérések elkülönítése: hogyan kerülöd el a megosztott, módosítható állapotból adódó hibákat és a felhasználói adatok keveredését?
@@ -69,7 +72,7 @@ Minden kérésnek saját scope-ja van és ezek az adatok nem íródnak sehova (s
 Minden request indít egy új workert és ott fut a rag pipeline párhuzamosan.
 
 - Erőforráskorlátok: hogyan kezelnéd a modellhívások egyidejűségét, az API-limiteket, az időtúllépést, az átmeneti hibákat és a túlterhelést?
-Magára a requestre vonatkozó korlátokat inkább egy proxy-ba tennném, mint request méret, maximális request time stb, de itt az appba is érdemes lenne berakni egy maximális nyitott request limitet, tapasztalati alapon. Szintén kell maximális karakter limit a kérdésnek. Nem token limit mert ahhoz token számláló kell és minden modelnek más a token szótára. Lehetne bevezetni kubernetes-el skálázást és indítani több párhuzamos instance-t, ha nő a forgalom. Viszont így a fájl alapú chroma nem lenne használható  Más vektoradatbázisnál ez máshogy nézne ki. Időtúllépések:
+Magára a requestre vonatkozó korlátokat inkább egy proxy-ba tennném, mint request méret, maximális request time stb, de itt az appba is érdemes lenne berakni egy maximális nyitott request limitet, tapasztalati alapon. Szintén kell maximális karakter limit a kérdésnek. Nem token limit mert ahhoz token számláló kell és minden modelnek más a token szótára. Lehetne bevezetni kubernetes-el skálázást és indítani több párhuzamos instance-t, ha nő a forgalom. Viszont így a fájl alapú chroma nem lenne használható  Más vektoradatbázisnál ez máshogy nézne ki.Karakter limit van megadva(min és max) a kérdésre, illetve egy worker max 20 kérést szolgál ki egyszerre, ezt jobb lett volna metrikák alapján beállítani. Időtúllépések:
  - llm modelhez: implementálva, ha nem kapunk válszt 60 másodpercen belül akkor az openai kliens csinál néhány retry-t, ha az se jó akkor nevesített hibaként van kezelve: ModelTimeoutError
  - embedding modelhez: szintén implementálva
  Egyéb korlát még az llm álltal generált kimenet mérete, ez is korlátozva van az OUTPUT_TOKEN_LIMIT-el
@@ -80,8 +83,3 @@ Magára a requestre vonatkozó korlátokat inkább egy proxy-ba tennném, mint r
 
 - Szűk keresztmetszetek: mit tartasz a fő korlátnak, milyen metrikákat figyelnél, és milyen sorrendben fejlesztenél tovább?
 Most a chroma fájlos implementálása miatt nem lehetne ezt jól skálázni. Először chroma szerver móddal lehetne ezt egy eloszott rendszerré alakítani és minden podban futna a mostani megoldás és ezek csatlakoznának egy chroma szerver podhoz. Itt már lehetne dinamikusan több podot indítani, ha nő a kérések száma. Fontos az is hogy hogyan nő források mérete, jó lenne ha működne az összes hatályos magyar jogszabállyal, ez növeli a vektoradatbázis kigenerálásának idejét, itt be kellene vezetni az upsert logikát az idősopórlás miatt. A következő az hogy pgvectorra vagy qdrant-ra váltani, pgvectorral lehetne gyorsítani az adatbázis elérésen qdrant-al meg a vektoros keresésen.
-
-jegyzet:
-Proxyba tett request-korlátok (méret, max idő) — életszerű, ipari gyakorlat (ingress/LB szint).
-Karakter-limit a kérdésre — jó szemű: a kódban ma csak min_length=1 van (routes.py:16), a max tényleg hiányzik, és egy Field(min_length=1, max_length=2000) szintű bővítés volna. A „nem token, mert modellenként más szótár“ indoklás védhető.
-App-beli nyitott-request limit — jó ötlet, és van neki konkrét helye: az uvicorn.run(...) egy sorral bővíthető (limit_concurrency=N, cli.py:143).
