@@ -201,6 +201,39 @@ konfigurálni. A válaszgenerálás alapból a konfigurált felhős LLM-et hívj
 porton) a későbbi LLM change-ekkel válik használhatóvá — ma nem része a
 lokális módnak.
 
+## Docker futtatás (publikált image)
+
+Az API konténerként is elérhető: **`kingtom22/rag-api:0.1.0`** (és `latest`),
+mely a már elkészített vektoradatbázist (`data/chroma`) is tartalmazza —
+indexelés nélkül is kiszolgálja a `/ask`-ot. A kép Docker Hardened Image
+alapú (`dhi.io/python:3.14-debian13`, Debian 13, nonroot, shell nélküli
+runtime — a base image lehúzásához egyszer be kell jelentkezni egy ingyenes
+Docker-fiókkal: `docker login dhi.io`).
+
+```
+docker pull kingtom22/rag-api:0.1.0
+
+# hoston futó embedding szerverrel (llama-server, l. fent) és felhős LLM-mel:
+docker run --rm -p 8000:8000 --name rag-api \
+  -e EMBEDDING_ENDPOINT=http://host.docker.internal:8081/v1 \
+  -e LLM_ENDPOINT=https://api.z.ai/api/coding/paas/v4 \
+  -e LLM_MODEL=glm-5.3-flash \
+  -e API_KEY=<a kulcsod> \
+  kingtom22/rag-api:0.1.0
+
+curl http://localhost:8000/health    # {"status":"ok"}
+```
+
+- Modellszerver **teljesen nélkül** is kipróbálható (stub mód, modellhívás
+  nélküli válasz): adj `RAG_PIPELINE=stub` env-t, és nem kell `EMBEDDING_ENDPOINT`/LLM sem.
+- A konténer **nonroot (uid 65532)** userként fut (`API_HOST=0.0.0.0` az
+  image-ben); a beépített vektor-DB a konténeren belül `data/chroma` útvonalon van,
+  a konténer uid-ja tulajdonában.
+- Méret ~0,95 GB (linux/amd64; a venv a nagy tétel). Titok nincs a képben
+  (`.env` kizárva); a kulcsok kizárólag env-ből mennek.
+- `docker-compose` nincs: a modell-végpontok konténeren kívül futnak, a
+  csatlakozás env-konfiguráció (`host.docker.internal` Docker Desktopon).
+
 ## Hardver megjegyzés (fejlesztői gép, 16 GB RAM)
 
 A lokális mód fejlesztése és használata egy Lenovo laptopon történik:

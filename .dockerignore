@@ -1,0 +1,31 @@
+# Titok és fejlesztői környezet soha nem megy az image-be
+.env
+.venv/
+venv/
+.git/
+.gitattributes
+.gitignore
+.pi/
+.firecrawl/
+.pytest_cache/
+
+# Fejlesztési/meta tartalmak
+openspec/
+docs/
+tests/
+source/
+tools/
+data/markdown/
+AGENTS.md
+HUMANS.md
+feladatkiiras.md
+README.md
+
+# Python melléktermékek
+**/__pycache__/
+*.pyc
+*.pyo
+
+# Build fájlok maguk sem kellenek a kontextusba
+Dockerfile
+.dockerignore
