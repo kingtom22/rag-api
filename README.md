@@ -1,8 +1,8 @@
 # rag-api
 
-Ezt a fájlt kézzel írom; a tartalma készül.
+Ezt a fájlt kézzel írom. Egyrészt kicsit tiszteletlenségnek érzem, másrészt azt akarom demonstrálni hogy amit leírok azt tényleg értem és nem csak kigenráltattam egy agentel.
 
-A korábbi, részletes telepítési és architektúra-leírás a
+A részletes telepítési és architektúra-leírás a
 [docs/dev-doc.md](docs/dev-doc.md) fájlban olvasható.
 
 A repóban HUMANS.md konvenció él: az egyes mappákban lévő `HUMANS.md`
@@ -12,11 +12,26 @@ fájlok a szerző kézzel írt személyes jegyzetei — az agent ezeket nem
 
 ---
 
-tdd-vel fejlesztettem először csináltam pár end to end testet, mert az agentic fejlesztésnél ez nagyon fontos hogy tudja magát ellenőrizni az agent, utána fejlesztem le a rag megoldást
+TDD-vel fejlesztettem először csináltam pár end to end testet, mert az agentic fejlesztésnél ez nagyon fontos hogy tudja magát ellenőrizni az agent, utána fejlesztem le a rag megoldást
 
 local llama.cpp engine: egy amd 5000-es szériáju laptop cpu-m van, azon fogom futtatni az embedding modelt a nyelvi modelt meg apin keresztül openai completions api-t használok. A lokális llm futtatást csak dokumentálom és hozzáadom a cli-hez, ezen a hardware-en kis modeleket sem érdemes futtatni mert a memória sávszélesség csak 50 GB/s ami itt a szűk keresztmetszet és azzal kb 400 token generálás 1 két percbe is telne, ami a fejlesztéshez nagyon kényelmetlen
 
-olyan embedding modelt válsztottam ami jó multilingual benchamrkokon (MTEB), itt szoktam nézni a modeleket:
+## Konvertáló eszközök
+
+Én a RAG-megoldásra markdownt használok.
+
+Különböző forrásokból is tudok dolgozni; a HTML formátumot script segítségével konvertálom markdownba(markownify-al), a PDF-re viszont nekem eddig a Docling vált be a legjobban — nem beszélve arról, hogy a Docling sok formátumot támogat.
+
+További lehetőségek, amiket ismerek:
+
+- pymupdf4llm
+- markitdown — ezzel nem volt túl jó tapasztalatom
+- pandoc
+- unstructured — anno nagyon fapados volt, azóta nem tudom, hova fejlődött
+
+## Embedding model
+
+Olyan embedding modelt válsztottam ami jó multilingual benchamrkokon (MTEB), itt szoktam nézni a modeleket:
 https://huggingface.co/spaces/mteb/leaderboard
 
 néztem még hogy a jogi szövegeken hogy teljesít.
@@ -27,6 +42,23 @@ szóba jött még ~600m paraméterszámú model ami llama.cpp ben támogatott:
 az ezekról szóló kutatásaim a docs/reseach mappában találhatóak
 
  llm-nek jó glm 5.3 flash-t használtam a z.ai előfizetésemből de jobb lett volna a glm 5.3 legal ami egy jogi szövegekre fine-tuneolt model
+
+## Dokumentum hivatkozás
+Jelenleg a dokumentumok így vannak hivatkozava, de ezt úgy lehetne fejleszteni hogy itt egy kattintható linket is eltárolunk és akkor a felhasználó meg tudja nézni hogy honnan jött az adott információ, illetve ennek segítségén a UI-on is meg lehetne jeleníteni hogy ezek lettek felhasználva a válaszhoz, vagy a válaszadó modellnek odaadni hogy használjon markdown hivatkozásokat amit majd szintén a chat frontend szépen renderel.
+<!-- AI generated -->
+**Fejlesztési irányok:**
+1. **Kattintható link a metaadatban** — a convert/index lépésnél URL is kerül a
+   chunk-metaadatba (pl. netjogtar), az API `sources`-a `url` mezővel bőül.
+   Olcsó, determinisztikus, az UI azonnal tud „forrás megnyitása" gombot adni.
+2. **UI megjelenítés** — backend-oldalról kész: az API már visszaadja a listát,
+   a frontend csak rendereli.
+3. **LLM-által beépített hivatkozás** — a kontextusblokkok `[1]`, `[2]` címkét
+   kapnak, a modell `[n]`-gel hivatkozik, a frontend lábjegyzetként rendereli.
+   Előnye a mondat-szintű pontosság; ára: nem determinisztikus, hallucinált/
+   rossz `[n]` szűrésére poszt-processzor kell, plusz token-költség. Megfordítja
+   a mostani „nem az LLM-től kérjük a hivatkozást" döntést — csak explicit
+   igény esetén éri meg.
+<!-- END AI generated -->
 
 ## 5. Konkurens felhasználók és skálázhatóság + válaszok
 
