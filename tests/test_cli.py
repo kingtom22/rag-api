@@ -234,21 +234,48 @@ def test_serve_preflight_hiba_nem_inditja_az_appot(tmp_path, capsys, monkeypatch
 
 def test_serve_sikeres_inditas_figyelmeztetessel(tmp_path, capsys, monkeypatch):
     from rag_api.serve import PreflightReport
+    from rag_api.store.indexing import build_index
+    from tests.fakes import FakeEmbeddings
 
     report = PreflightReport(
         checked=("http://127.0.0.1:8081",),
         warnings=("Az API kulcs nincs beállítva (API_KEY)",),
     )
     monkeypatch.setattr("rag_api.serve.run_preflight", lambda settings: report)
+    markdown = tmp_path / "md"
+    markdown.mkdir()
+    (markdown / "tv.md").write_text(
+        "# tv\n\n## fejezet\n\n1. § Egy szabály a munkaviszonyról.\n", encoding="utf-8"
+    )
+    settings = Settings(
+        api_host="0.0.0.0",
+        api_port=9000,
+        markdown_dir=markdown,
+        chroma_dir=tmp_path / "chroma",
+        collection_name="teszt",
+    )
+    build_index(settings, FakeEmbeddings())  # a guard ehhez az indexhez enged el
     captured = {}
 
     def fake_run(config, *, host, port):
         captured.update(config=config, host=host, port=port)
 
     monkeypatch.setattr("uvicorn.run", fake_run)
-    settings = Settings(api_host="0.0.0.0", api_port=9000)
     assert cli.run_serve(settings) == 0
     out = capsys.readouterr()
     assert "Preflight ok" in out.out
     assert "FIGYELMEZTETÉS" in out.err
     assert captured == {"config": "rag_api.api.app:app", "host": "0.0.0.0", "port": 9000}
+
+
+def test_serve_index_hiba_nem_inditja_az_appot(tmp_path, capsys, monkeypatch):
+    """Elavult/hiányzó index: a serve nem indul (guard, D8) — megoldás nevesítve."""
+    from rag_api.serve import PreflightReport
+
+    monkeypatch.setattr(
+        "rag_api.serve.run_preflight",
+        lambda settings: PreflightReport(checked=(), warnings=()),
+    )
+    settings = Settings(chroma_dir=tmp_path / "nincs_ilyen", collection_name="teszt")
+    assert cli.run_serve(settings) == 1
+    assert "rag-api index" in capsys.readouterr().err

@@ -33,7 +33,17 @@ class Settings(BaseSettings):
     # preflightot befolyásolja (az LLM letöltés még nincs implementálva).
     use_local_llm: bool = False
     # Modell-végpontok (a `rag-api serve` preflight ellenőrzi őket).
-    embedding_endpoint: str = "http://127.0.0.1:8081"
+    # Az OpenAI-kompatibilis alap: a llama-servernél a /v1/embeddings adja
+    # a {"data": [...]} formátumot (a sima /embeddings csupasz tömböt ad).
+    embedding_endpoint: str = "http://127.0.0.1:8081/v1"
     llm_endpoint: str = "http://127.0.0.1:8082"
     # Titok: szándékosan default nélkül; üres = nincs beállítva.
     api_key: str = ""
+    # Vektortár (Chroma, embedded mód) és visszakeresés.
+    chroma_dir: Path = Path("data/chroma")
+    collection_name: str = "jogszabalyok"
+    # Hány chunk megy a promptba és mi számít relevánsnak (cosine távolság,
+    # kisebb = jobb). Kalibrált érték: a korpuszon belüli kérdések legjobb
+    # távolsága 0.32-0.58, a korpuszon kívülieké 0.62-0.75 (lásd README).
+    retrieval_top_k: int = 4
+    retrieval_max_distance: float = 0.6

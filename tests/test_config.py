@@ -11,7 +11,8 @@ def test_defaults(tmp_path, monkeypatch):
         "SOURCE_DIR", "MARKDOWN_DIR", "API_HOST", "API_PORT", "ENGINE_TAG", "ENGINE_DIR",
         "MODELS_DIR", "EMBEDDING_MODEL_REPO", "EMBEDDING_MODEL_FILE",
         "EMBEDDING_MODEL_REVISION", "USE_LOCAL_LLM", "EMBEDDING_ENDPOINT",
-        "LLM_ENDPOINT", "API_KEY",
+        "LLM_ENDPOINT", "API_KEY", "CHROMA_DIR", "COLLECTION_NAME",
+        "RETRIEVAL_TOP_K", "RETRIEVAL_MAX_DISTANCE",
     ):
         monkeypatch.delenv(name, raising=False)
     settings = Settings()
@@ -26,9 +27,13 @@ def test_defaults(tmp_path, monkeypatch):
     assert settings.embedding_model_file == "Qwen3-Embedding-0.6B-Q8_0.gguf"
     assert len(settings.embedding_model_revision) == 40  # HF commit sha
     assert settings.use_local_llm is False
-    assert settings.embedding_endpoint == "http://127.0.0.1:8081"
+    assert settings.embedding_endpoint == "http://127.0.0.1:8081/v1"
     assert settings.llm_endpoint == "http://127.0.0.1:8082"
     assert settings.api_key == ""  # titok: nincs default értéke
+    assert settings.chroma_dir == Path("data/chroma")
+    assert settings.collection_name == "jogszabalyok"
+    assert settings.retrieval_top_k == 4
+    assert settings.retrieval_max_distance == 0.6
 
 
 def test_engine_env_override(monkeypatch):
@@ -58,11 +63,19 @@ def test_env_override(monkeypatch):
     monkeypatch.setenv("MARKDOWN_DIR", "C:/kimeno")
     monkeypatch.setenv("API_HOST", "0.0.0.0")
     monkeypatch.setenv("API_PORT", "9000")
+    monkeypatch.setenv("CHROMA_DIR", "C:/vektorok")
+    monkeypatch.setenv("COLLECTION_NAME", "mas_gyujtemeny")
+    monkeypatch.setenv("RETRIEVAL_TOP_K", "6")
+    monkeypatch.setenv("RETRIEVAL_MAX_DISTANCE", "0.7")
     settings = Settings()
     assert settings.source_dir == Path("C:/forras")
     assert settings.markdown_dir == Path("C:/kimeno")
     assert settings.api_host == "0.0.0.0"
     assert settings.api_port == 9000
+    assert settings.chroma_dir == Path("C:/vektorok")
+    assert settings.collection_name == "mas_gyujtemeny"
+    assert settings.retrieval_top_k == 6
+    assert settings.retrieval_max_distance == 0.7
 
 
 def test_dotenv_betoltes(tmp_path, monkeypatch):

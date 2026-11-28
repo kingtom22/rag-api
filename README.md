@@ -79,6 +79,53 @@ kell. A pin a `Settings`-ben (`EMBEDDING_MODEL_REPO` / `EMBEDDING_MODEL_FILE` /
 API névtelen hívása rate limit alá eshet — a parancs kézi, alkalmi futtatásra
 csinált.
 
+## Vektorindex építése (`rag-api index`)
+
+A konvertált markdown-korpuszból egyetlen parancs építi fel a kereshető
+vektorindexet (Chroma, embedded mód):
+
+```
+rag-api index
+```
+
+A parancs **teljes rebuildet** hajt végre: az új index egy munkakönyvtárban
+épül fel, és csak a sikeres, megszámolt feltöltés után cserélődik a helyére —
+megszakadt futás nem hagy részleges indexet (a régi használható marad). A
+chunkek a dokumentumszerkezetet követik: címsor-hierarchia mentén bontás,
+majd ~1200 karakteres méretre igazítás (~180 karakter átfedéssel), minden
+chuncken a forrásdokumentum és a címsor-út (`document`, `section`) — ezekből
+készül az API válaszának forráslistája. A távolság-mérték explikált cosine; a
+collection metaadatába bekerül a pinált modell identitása
+(`repo/fájl@revision`) és a vektorok dimenziója. Az indexelés az
+`EMBEDDING_ENDPOINT` végpontot hívja — lokálisan a llama-server
+`/embeddings`-ét, felhős szolgáltató esetén ugyanez a kliens, csak más
+konfigurációval.
+
+**Beállítások (a `Settings` teljes mezőlistája, mind felülírható env-vel
+vagy `.env`-fel):**
+
+| Változó | Alapérték | Jelentés |
+|---|---|---|
+| `SOURCE_DIR` | `source` | HTML-források gyökere (a `html/` almappa) |
+| `MARKDOWN_DIR` | `data/markdown` | a konvertált korpusz — az index bemenete |
+| `CHROMA_DIR` | `data/chroma` | a vektorindex könyvtára (nincs verziókezelve) |
+| `COLLECTION_NAME` | `jogszabalyok` | a Chroma collection neve |
+| `RETRIEVAL_TOP_K` | `4` | hány chunk megy a válaszgenerálás kontextusába |
+| `RETRIEVAL_MAX_DISTANCE` | `0.6` | relevancia-küszöb: cosine távolság, KISEBB = jobb; ha minden jelölt felette van, a rendszer „nincs releváns dokumentum" választ ad (HTTP 404) |
+| `EMBEDDING_ENDPOINT` | `http://127.0.0.1:8081/v1` | OpenAI-kompatibilis embedding végpont — felhős és lokális mód ugyanez a kliens, csak más konfiguráció. A `/v1` a base URL része: az SDK az `/embeddings` útvonalat fűzi hozzá |
+| `EMBEDDING_MODEL_REPO` / `_FILE` / `_REVISION` | Qwen3-Embedding-0.6B pin | a modell identitása; eltérés az indexben rögzítettől a `serve` indulását tiltja |
+| `API_KEY` | *(nincs default)* | a felhős végpont kulcsa; lokális módban nem kell |
+| `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | az API címe |
+| `ENGINE_TAG` / `ENGINE_DIR` | `b12816` / `tools/llama-cpp` | llama.cpp motor pin és telepítés |
+| `MODELS_DIR` | `tools/models` | letöltött GGUF modellfájlok |
+| `USE_LOCAL_LLM` / `LLM_ENDPOINT` | `false` / `http://127.0.0.1:8082` | az LLM mód kapcsolója és végpontja (a későbbi change-ekkel) |
+
+**Induláskori index-ellenőrzés:** a `rag-api serve` a végpontok mellett az
+indexet is ellenőrzi: hiányzó index vagy a konfigurációtól eltérő
+modell-identitás esetén **nem indul el** — az üzenet mindkét értéket és a
+megoldást (`rag-api index`) nevesíti. Ez telepítési hiba, nem kéréskori hiba:
+500-ös hibaválaszok helyett az indulás bukik el, és a `/health` nem hazudik.
+
 ## Az API indítása (`rag-api serve`)
 
 ```
@@ -89,7 +136,7 @@ A parancs induláskor, az alkalmazás elindítása **előtt** ellenőrzi a
 konfigurált modell-végpontokat (induláskori preflight):
 
 - az **embedding végpontot** mindig (`EMBEDDING_ENDPOINT`, alap:
-  `http://127.0.0.1:8081`),
+  `http://127.0.0.1:8081/v1` — az OpenAI-kompatibilis útvonal),
 - az **LLM végpontot** csak `USE_LOCAL_LLM=true` esetén (`LLM_ENDPOINT`,
   alap: `http://127.0.0.1:8082`).
 
@@ -100,13 +147,18 @@ nulla kilépéssel zár, így a rossz konfiguráció azonnal, nem az első kér�
 derül ki. A hiányzó `API_KEY` csak figyelmeztetés (lokális LLM mellett nem is
 kell); minden végpontnak van default értéke, egyedül az API kulcsnak nincs.
 
+A végpont-ellenőrzés után a parancs az **index konzisztenciáját** is
+ellenőrzi: hiányzó vagy elavult index esetén nem indul el (lásd a
+Vektorindex fejezetet).
+
 ### A lokális mód teljes futtatása lépésenként
 
 ```
 rag-api engine download                                        # 1. llama.cpp motor (~40 MB)
 rag-api model download                                         # 2. embedding modell (~609 MB)
 llama-server --embeddings -m tools/models/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf --port 8081   # 3. kézi indítás
-rag-api serve                                                  # 4. API a 8000-es porton
+rag-api index                                                  # 4. vektorindex (~2400 chunk)
+rag-api serve                                                  # 5. API a 8000-es porton
 ```
 
 A 3. lépés a letöltött `llama-server` binárissal fut (pl.
@@ -134,3 +186,48 @@ Windows 11 Pro + WSL2. Ez a következőket jelenti:
   modellel (~1–2 perc egy 300–400 tokenes, kontextusba ágyazott válasz).
   Ez a lokális mód ismert, elfogadott korlátja; az elsődleges (felhős)
   mód nem érintett.
+
+## Ismert korlátok és egyszerűsítések (vektortár)
+
+- **Chroma függőségi súlya:** a `chromadb` nagy transitív függőségi fát húz
+  (onnxruntime, grpcio stb.) — a telepítés és a Docker image mérete ennek
+  megfelelő; cserébe kész perzisztens tároló és beépített szerver-mód jár.
+- **Táblázatos mellékletek:** a Ptk-méretű melléklet-táblák (egymagában
+  ~78 ezer karakteres bekezdések) sor-értelmükben chunkolódnak — ezek a
+  részek gyengén kereshetők; a célfelhasználói kérdések §-okra kérdeznek,
+  így ez ritkán releváns.
+- **Egy író:** embedded módban a tároló egy folyamatnak adható át. Az index
+  offline CLI-lépés (`rag-api index`); futó API mellett újraépíteni nem
+  támogatott — az API futás közben kizárólag olvassa az indexet.
+- **Küszöb-kalibráció:** a `RETRIEVAL_MAX_DISTANCE` 0.6-os defaultja
+  mért érték: a korpuszon belüli kérdések legjobb cosine távolsága 0.32–0.58,
+  a korpuszon kívüliéké 0.62–0.75 — a küszöb a két klaszter közé került.
+  A DEBUG szintű távolságnapló az új hangolás eszköze. (A HTTP-szintű 404-es
+  mintakérés a válaszgeneráló LangGraph-gráf change-ével élődik meg — az API
+  válaszgenerálása ma még stub.)
+- **Az LLM válaszgenerálás** még stub (`ask-api` change): a visszakeresés
+  komponensenként kész, a LangGraph-gráf bekötése a következő change.
+
+## Skálázás és párhuzamos felhasználók (vektortár nézőpontból)
+
+- **Kérések elkülönítése:** az API állapotmentesen dolgoz — a vektorindex
+  induláskor egyszer nyílik meg, utána kizárólag olvasásra használt, így
+  párhuzamos kérések nem osztoznak módosítható állapotban; felhasználói
+  adat a korpuszban nincs.
+- **Párhuzamos végrehajtás:** a blokkoló műveletek a modell-végpontok HTTP
+  hívásai (embedding most, LLM később); nagyobb terhelésnél aszinkron
+  kliens és worker-pool, vagy több alkalmazás-példány mögött ugyanaz az
+  index olvasása.
+- **Erőforráskorlátok:** az embedding hívások timeouttal és batchelve
+  (64 szöveg/kérés) mennek; a modell-végpont egyidejűségét a llama-server
+  (vagy a felhős szolgáltató limitje) határolja — az LLM hívások
+  timeout/retry/limit kezelése a következő change-ek területe.
+- **Több példány és megosztott index:** a `CHROMA_DIR` egy kötetben osztva
+  több read-only példánynak olvasható (Docker volume); ez a mai mód, írás
+  nélkül. Ha több író vagy több gép kell: **a Chroma szerver-módra váltása
+  ugyanaz a klienskód, csak konfiguráció** — `chromadb/chroma` konténer a
+  docker-compose-ban, az alkalmazásban `host`/`port` csatlakozás.
+- **Szűk keresztmetszet:** várhatóan a modell-végpont (embedding/LLM)
+  átbocsátóképessége, nem a vektortár — a ~2400 chunkos indexen a cosine
+  keresés milliszekundumos. Figyelt metrikák: kérés-késleltetés,
+  modell-hívások ideje és hibaaránya, küszöb-átlépések aránya.

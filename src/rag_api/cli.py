@@ -56,6 +56,9 @@ def main() -> None:
         "--force", action="store_true", help="Újraletöltés, ha a modell már megvan"
     )
     serve_parser = subparsers.add_parser("serve", help="Az API indítása induláskori végpont-ellenőrzéssel")
+    subparsers.add_parser(
+        "index", help="A markdown-korpusz vektorindexének teljes újraépítése"
+    )
     args = parser.parse_args()
     if args.command == "convert":
         sys.exit(run_convert(Settings()))
@@ -69,6 +72,8 @@ def main() -> None:
         sys.exit(run_model_download(Settings(), target=args.target, force=args.force))
     if args.command == "serve":
         sys.exit(run_serve(Settings()))
+    if args.command == "index":
+        sys.exit(run_index(Settings()))
 
 
 def run_model_download(settings: Settings, *, target: str | None = None, force: bool = False) -> int:
@@ -124,9 +129,38 @@ def run_serve(settings: Settings) -> int:
     for warning in report.warnings:
         print(f"FIGYELMEZTETÉS: {warning}", file=sys.stderr)
     print(f"Preflight ok: {', '.join(report.checked)}")
+    # Induláskori index-guard (D8): elavult vagy hiányzó index = telepítési hiba,
+    # nem kéréskori hiba — az alkalmazás nem indul el, a megoldás nevesítve.
+    from rag_api.store.guard import IndexNotReady, ensure_index_ready
+
+    try:
+        ensure_index_ready(settings)
+    except IndexNotReady as error:
+        print(f"HIBA: {error}", file=sys.stderr)
+        return 1
     import uvicorn
 
     uvicorn.run("rag_api.api.app:app", host=settings.api_host, port=settings.api_port)
+    return 0
+
+
+def run_index(settings: Settings, embeddings=None) -> int:
+    """Teljes vektorindex-újrakepítés a markdown-korpuszból; a kilépési kód a hibát jelzi."""
+    from rag_api.store.chunking import ChunkingError
+    from rag_api.store.embeddings import build_embeddings
+    from rag_api.store.indexing import IndexBuildError, build_index
+
+    try:
+        result = build_index(settings, embeddings or build_embeddings(settings))
+    except (ChunkingError, IndexBuildError) as error:
+        print(f"HIBA: {error}", file=sys.stderr)
+        return 1
+    print(f"Index kész: {result.chunk_count} chunk, dim={result.dim}")
+    print(f"  modell: {result.identity}")
+    print(
+        f"  tároló: {result.persist_directory} "
+        f"(collection: {result.collection_name})"
+    )
     return 0
 
 
