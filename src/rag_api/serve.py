@@ -5,6 +5,11 @@ jelzi, hogy a végpont él — a kulcs érvényességét szándékosan nem valid
 előre (D6). Kapcsolódási/DNS hiba végzetes: az API nem indul el. Az embedding
 végpont mindig, az LLM végpont csak `use_local_llm=true` esetén kerül
 ellenőrzésre; a hiányzó API kulcs csak figyelmeztetés.
+
+Rag módban MINDKÉT végpontot ellenőrizzük — a gráf mindkettőt használja,
+függetlenül a `use_local_llm`-től (a felhős LLM is mindig útban van) —, és
+megköveteljük a modell-nevet (LLM_MODEL); stub módban egyiket sem (a
+helyettesítő nem hív modellt).
 """
 
 from __future__ import annotations
@@ -44,9 +49,15 @@ def probe_endpoint(url: str, timeout: float = PROBE_TIMEOUT) -> None:
 
 def run_preflight(settings: Settings) -> PreflightReport:
     """A konfigurált modell-végpontok ellenőrzése; végzetes hiba esetén kivétel."""
-    endpoints = [settings.embedding_endpoint]
-    if settings.use_local_llm:
-        endpoints.append(settings.llm_endpoint)
+    if settings.pipeline_mode == "stub":
+        # A helyettesítő komponens nem hív modellt: nincs mit ellenőrizni.
+        return PreflightReport(checked=(), warnings=())
+    if not settings.llm_model:
+        raise ServePreflightError(
+            "Az LLM_MODEL nincs beállítva (a válaszgeneráló modell azonosítója). "
+            "Megoldás: add meg az .env-ben, pl. LLM_MODEL=glm-5.3-flash."
+        )
+    endpoints = [settings.embedding_endpoint, settings.llm_endpoint]
     for url in endpoints:
         probe_endpoint(url)
     warnings: list[str] = []

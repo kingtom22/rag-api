@@ -116,8 +116,11 @@ def test_varatlan_hiba_500_generikus():
 
 
 def test_alapbekotes_stub_kulso_szolgaltatas_nelkul():
-    # Nem cserélünk pipeline-t: az éles bekötés (StubPipeline) kell működjön.
-    resp = TestClient(create_app()).post(
+    # Nem cserélünk pipeline-t: a stub mód élőben is működik modell és index nélkül
+    # (ask-api spec: „teljes működés külső szolgáltatás nélkül” — RAG_PIPELINE=stub).
+    from rag_api.config import Settings
+
+    resp = TestClient(create_app(Settings(pipeline_mode="stub"))).post(
         "/ask", json={"question": "Mennyi a próbaidő?"}
     )
     assert resp.status_code == 200

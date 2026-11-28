@@ -3,10 +3,13 @@
 from fastapi.testclient import TestClient
 
 from rag_api.api.app import create_app
+from rag_api.config import Settings
 
 
 def client() -> TestClient:
-    return TestClient(create_app(), raise_server_exceptions=False)
+    # A stub mód a ask-api „teljes működés külső szolgáltatás nélkül” forgatókönyve:
+    # default (rag) módban a valódi gráf élne valódi végpontokkal.
+    return TestClient(create_app(Settings(pipeline_mode="stub")), raise_server_exceptions=False)
 
 
 def test_ask_sikeres_kerdes_stubbal():

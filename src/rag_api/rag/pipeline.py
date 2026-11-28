@@ -1,13 +1,16 @@
 """A válaszgeneráló varrat: protokoll, eredménymodellek és tartomány-hibák.
 
 Az API réteg kizárólag ebben a modulban definiált szerződést ismeri. A valódi
-RAG-gráf (későbbi change) ugyanezt a protokollt teljesíti majd; a hibák a
-szerződés részei, hogy a HTTP-leképezés (api/errors.py) stabil maradjon.
+RAG-gráf (rag/graph.py) ugyanezt a protokollt teljesíti; a hibák a szerződés
+részei, hogy a HTTP-leképezés (api/errors.py) stabil maradjon.
 """
 
+import logging
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 class Source(BaseModel):
@@ -70,5 +73,17 @@ class StubPipeline:
 
 
 def build_default_pipeline(settings: Any) -> RagPipeline:
-    """Az app-factory belépési pontja: most a stub, később a Settings dönti el."""
-    return StubPipeline()
+    """Az app-factory belépési pontja: a `pipeline_mode` dönt (D5).
+
+    Stub mód: modell és index nélkül is teljesen működő helyettesítő (ask-api
+    spec). Rag mód: a valódi LangGraph-gráf — guard, tároló, retriever és
+    ChatOpenAI bekötése (a nehéz importok csak itt, lustán töltődnek be, hogy
+    a stub mód hálózati függőség nélkül éljen).
+    """
+    if getattr(settings, "pipeline_mode", "rag") == "stub":
+        logger.info("Válaszgeneráló mód: stub (helyettesítő komponens)")
+        return StubPipeline()
+    logger.info("Válaszgeneráló mód: rag (LangGraph-gráf valódi komponensekkel)")
+    from rag_api.rag.graph import build_rag_pipeline  # lustán — lásd fent
+
+    return build_rag_pipeline(settings)

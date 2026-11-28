@@ -1,4 +1,9 @@
-"""Preflight tesztek: mockolt HTTP probe, végzetes és figyelmeztető esetek."""
+"""Preflight tesztek: mockolt HTTP probe, végzetes és figyelmeztető esetek.
+
+A serve spec (add-rag-graph delta) szerint: rag módban MINDKÉT végpontot
+ellenőrzi a rendszer (felhős LLM-mel is), és megköveteli az LLM_MODEL-t;
+stub módban egyik végpontot sem és a modell-név sem kell.
+"""
 
 import urllib.error
 
@@ -22,62 +27,105 @@ def patch_probe(monkeypatch, ok_urls=(), bad_urls=()):
     monkeypatch.setattr("rag_api.serve.urllib.request.urlopen", urlopen)
 
 
-def test_minden_vegpont_elereo(tmp_path, monkeypatch):
-    settings = Settings(
-        embedding_endpoint="http://127.0.0.1:8081",
-        llm_endpoint="http://127.0.0.1:8082",
-        use_local_llm=True,
-        api_key="titok",
+def rag_settings(**overrides):
+    """Rag módú Settings: mindkét végpont + modellnév; a tesztek felülírhatják."""
+    base = dict(
+        embedding_endpoint="http://127.0.0.1:8081/v1",
+        llm_endpoint="http://127.0.0.1:8082/v1",
+        llm_model="teszt-modell",
     )
+    base.update(overrides)
+    return Settings(**base)
+
+
+def test_minden_vegpont_elereo(tmp_path, monkeypatch):
+    settings = rag_settings(use_local_llm=True, api_key="titok")
     patch_probe(monkeypatch, ok_urls={settings.embedding_endpoint, settings.llm_endpoint})
     report = run_preflight(settings)
     assert report.checked == (settings.embedding_endpoint, settings.llm_endpoint)
     assert report.warnings == ()
 
 
-def test_llm_vegpont_nem_ellenorzott_false_esetben(tmp_path, monkeypatch):
-    settings = Settings(
-        embedding_endpoint="http://127.0.0.1:8081",
-        llm_endpoint="http://127.0.0.1:8082",
-        use_local_llm=False,
-        api_key="titok",
+def test_llm_vegpont_is_ellenorzott_felhos_llm_mellett(tmp_path, monkeypatch):
+    """Felhős LLM (use_local_llm=false): az LLM végpont is mindig útban van."""
+    settings = rag_settings(use_local_llm=False, api_key="titok")
+    patch_probe(
+        monkeypatch,
+        ok_urls={settings.embedding_endpoint},
+        bad_urls={settings.llm_endpoint},
     )
-    patch_probe(monkeypatch, ok_urls={settings.embedding_endpoint})
+    with pytest.raises(ServePreflightError, match="8082"):
+        run_preflight(settings)
+
+
+def test_stub_modban_vegpontok_nelkul_is_elindul(tmp_path, monkeypatch):
+    """Stub mód: egyik végpontot sem kell ellenőrizni, nem élő végpontok mellett is indul."""
+    settings = Settings(
+        embedding_endpoint="http://127.0.0.1:8081/v1",
+        llm_endpoint="http://127.0.0.1:8082/v1",
+        pipeline_mode="stub",
+        llm_model="",
+    )
+
+    def urlopen(request, timeout=3.0):
+        raise AssertionError("stub módban nem szabad végpontot probe-olni")
+
+    monkeypatch.setattr("rag_api.serve.urllib.request.urlopen", urlopen)
     report = run_preflight(settings)
-    assert report.checked == (settings.embedding_endpoint,)  # az LLM végpont nem került ellenőrzésre
+    assert report.checked == ()
+    assert report.warnings == ()
+
+
+def test_llm_vegpont_nincs_ellenorizve_stub_modban_lokalis_llm_nelkul(tmp_path, monkeypatch):
+    """A régi viselkedés stub módban él tovább: use_local_llm=false → LLM végpont ellenőrzés nélkül."""
+    settings = Settings(
+        embedding_endpoint="http://127.0.0.1:8081/v1",
+        llm_endpoint="http://127.0.0.1:8082/v1",
+        use_local_llm=False,
+        pipeline_mode="stub",
+    )
+
+    def urlopen(request, timeout=3.0):
+        if request.full_url == settings.llm_endpoint:
+            raise AssertionError("az LLM végpontot nem szabad ellenőrizni stub módban")
+        return type("R", (), {"__enter__": lambda s: s, "__exit__": lambda s, *a: False})()
+
+    monkeypatch.setattr("rag_api.serve.urllib.request.urlopen", urlopen)
+    report = run_preflight(settings)
+    assert report.checked == ()
 
 
 def test_nem_elereheto_embedding_vegpont_vedzetes(tmp_path, monkeypatch):
-    settings = Settings(
-        embedding_endpoint="http://127.0.0.1:8081",
-        llm_endpoint="http://127.0.0.1:8082",
-        use_local_llm=False,
-        api_key="titok",
-    )
+    settings = rag_settings(use_local_llm=False)
     patch_probe(monkeypatch, bad_urls={settings.embedding_endpoint})
     with pytest.raises(ServePreflightError, match="8081"):
         run_preflight(settings)
 
 
 def test_nem_elereheto_llm_vegpont_true_esetben_vedzetes(tmp_path, monkeypatch):
-    settings = Settings(
-        embedding_endpoint="http://127.0.0.1:8081",
-        llm_endpoint="http://127.0.0.1:8082",
-        use_local_llm=True,
-        api_key="",
-    )
+    settings = rag_settings(use_local_llm=True, api_key="")
     patch_probe(monkeypatch, ok_urls={settings.embedding_endpoint}, bad_urls={settings.llm_endpoint})
     with pytest.raises(ServePreflightError, match="8082"):
         run_preflight(settings)
 
 
+def test_hianyzo_llm_model_rag_modban_vedzetes(tmp_path, monkeypatch):
+    """Üres LLM_MODEL rag módban: indulási hiba, a beállítást és a megoldást nevesítve."""
+    settings = rag_settings(llm_model="")
+    patch_probe(monkeypatch, ok_urls={settings.embedding_endpoint, settings.llm_endpoint})
+    with pytest.raises(ServePreflightError, match="LLM_MODEL"):
+        run_preflight(settings)
+
+
+def test_hianyzo_llm_model_stub_modban_nem_akadaly(tmp_path, monkeypatch):
+    settings = Settings(pipeline_mode="stub", llm_model="")
+    report = run_preflight(settings)
+    assert report.checked == ()
+
+
 def test_hianyzo_api_kulcs_csak_figyelmeztetes(tmp_path, monkeypatch):
-    settings = Settings(
-        embedding_endpoint="http://127.0.0.1:8081",
-        use_local_llm=False,
-        api_key="",
-    )
-    patch_probe(monkeypatch, ok_urls={settings.embedding_endpoint})
+    settings = rag_settings(use_local_llm=False, api_key="")
+    patch_probe(monkeypatch, ok_urls={settings.embedding_endpoint, settings.llm_endpoint})
     report = run_preflight(settings)
     assert len(report.warnings) == 1
     assert "API kulcs" in report.warnings[0]
@@ -85,11 +133,15 @@ def test_hianyzo_api_kulcs_csak_figyelmeztetes(tmp_path, monkeypatch):
 
 def test_http_hiba_is_elereheto(tmp_path, monkeypatch):
     """401-es válasz is elég: a végpont él, a kulcsot nem validáljuk előre."""
-    settings = Settings(embedding_endpoint="http://127.0.0.1:8081", api_key="titok")
+    settings = rag_settings(api_key="titok")
 
     def urlopen(request, timeout=3.0):
-        raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", None, None)
+        if request.full_url == settings.embedding_endpoint:
+            raise urllib.error.HTTPError(
+                request.full_url, 401, "nem engedelyezett", {}, None
+            )
+        return type("R", (), {"__enter__": lambda s: s, "__exit__": lambda s, *a: False})()
 
     monkeypatch.setattr("rag_api.serve.urllib.request.urlopen", urlopen)
     report = run_preflight(settings)
-    assert report.checked == (settings.embedding_endpoint,)
+    assert settings.embedding_endpoint in report.checked

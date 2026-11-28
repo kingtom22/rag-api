@@ -118,7 +118,10 @@ vagy `.env`-fel):**
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | az API címe |
 | `ENGINE_TAG` / `ENGINE_DIR` | `b12816` / `tools/llama-cpp` | llama.cpp motor pin és telepítés |
 | `MODELS_DIR` | `tools/models` | letöltött GGUF modellfájlok |
-| `USE_LOCAL_LLM` / `LLM_ENDPOINT` | `false` / `http://127.0.0.1:8082` | az LLM mód kapcsolója és végpontja (a későbbi change-ekkel) |
+| `USE_LOCAL_LLM` / `LLM_ENDPOINT` | `false` / `http://127.0.0.1:8082/v1` | az LLM mód kapcsolója és a chat-végpont base URL-je (a `/v1` a base része, ahogy az embeddingnél is) |
+| `LLM_MODEL` | *(nincs default)* | a válaszgeneráló chat-modell azonosítója (GLM Coding Plan: `glm-5.3-flash`); üresen a `serve` rag módban nem indul el |
+| `LLM_TIMEOUT` | `60` | a chat-hívás határideje másodpercben (a GLM kötelező thinking módja miatt nagylelkű) |
+| `RAG_PIPELINE` | `rag` | `rag` = valódi RAG-gráf, `stub` = modell nélküli helyettesítő (offline demó, HTTP-teszt) |
 
 **Induláskori index-ellenőrzés:** a `rag-api serve` a végpontok mellett az
 indexet is ellenőrzi: hiányzó index vagy a konfigurációtól eltérő
@@ -135,10 +138,10 @@ rag-api serve
 A parancs induláskor, az alkalmazás elindítása **előtt** ellenőrzi a
 konfigurált modell-végpontokat (induláskori preflight):
 
-- az **embedding végpontot** mindig (`EMBEDDING_ENDPOINT`, alap:
-  `http://127.0.0.1:8081/v1` — az OpenAI-kompatibilis útvonal),
-- az **LLM végpontot** csak `USE_LOCAL_LLM=true` esetén (`LLM_ENDPOINT`,
-  alap: `http://127.0.0.1:8082`).
+- rag módban (default) **mindkét végpontot**: az embedding (`EMBEDDING_ENDPOINT`)
+  és az LLM (`LLM_ENDPOINT`) végpontot egyaránt — a gráf mindkettőt használja,
+  felhős és lokális LLM mellett is; a hiányzó `LLM_MODEL` szintén indulási hiba,
+- stub módban (`RAG_PIPELINE=stub`) egyiket sem — a helyettesítő nem hív modellt.
 
 Bármilyen HTTP válasz (401/403 is) azt jelzi, hogy a végpont él — a kulcs
 érvényességét a preflight nem nézi előre. Nem elérhető végpont esetén az API
@@ -150,6 +153,35 @@ kell); minden végpontnak van default értéke, egyedül az API kulcsnak nincs.
 A végpont-ellenőrzés után a parancs az **index konzisztenciáját** is
 ellenőrzi: hiányzó vagy elavult index esetén nem indul el (lásd a
 Vektorindex fejezetet).
+
+### A kérdés-válasz folyamat és mintakérések
+
+A `/ask` egy egyszerű LangGraph-gráfon fut: **visszakeresés → válaszgenerálás**.
+A kérdést a pinált Qwen3-Embedding vektorizálja (a lokális llama-serveren), a
+legfeljebb `RETRIEVAL_TOP_K` db, a `RETRIEVAL_MAX_DISTANCE` alatt maradó chunk
+a kontextus; a választ az `LLM_ENDPOINT`-on elérhető OpenAI-kompatibilis
+chat-modell generálja (alap: GLM Coding Plan, `glm-5.3-flash`) — csak a
+kontextusból, magyarul. A forráslista a chunkek `document`/`section`
+metaadatából készül, páronként deduplikálva — nem az LLM-től kérjük a
+hivatkozást.
+
+```
+curl -s http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
+  -d '{"question": "Mennyi a próbaidő, és hogyan bővíthető?"}'
+# → 200: {"answer": "...45. § (5)...", "sources": [{"document": "2012_ev_I_Mt", "section": "..."}]}
+
+curl -s http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
+  -d '{"question": "Mennyibe kerül egy kvantumszámítógép?"}'
+# → 404 problem+json: {"code": "no_relevant_documents"} — modellhívás nélkül
+```
+
+Megjegyzések:
+
+- **A GLM thinking módja kötelező** (nem kapcsolható ki): a válaszidő
+  jellemzően 3–6 másodperc; az `LLM_TIMEOUT` (60 s) ezért nagylelkű.
+- **Offline demó / HTTP-teszt:** `RAG_PIPELINE=stub` mellett az API modell és
+  index nélkül is fut — minden kérdésre determinisztikus, önjelölő
+  helyettesítő választ ad.
 
 ### A lokális mód teljes futtatása lépésenként
 
@@ -164,8 +196,10 @@ rag-api serve                                                  # 5. API a 8000-e
 A 3. lépés a letöltött `llama-server` binárissal fut (pl.
 `tools/llama-cpp/b12816/llama-server.exe`); az embedding szerver a
 `EMBEDDING_ENDPOINT`-on válaszol, az alkalmazást nem kell külön
-konfigurálni. Az LLM szerver indítása (a 8082-es porton) a későbbi LLM
-change-ekkel válik használhatóvá — ma nem része a lokális módnak.
+konfigurálni. A válaszgenerálás alapból a konfigurált felhős LLM-et hívja
+(`LLM_ENDPOINT` + `LLM_MODEL` + `API_KEY`); a lokális LLM szerver (a 8082-es
+porton) a későbbi LLM change-ekkel válik használhatóvá — ma nem része a
+lokális módnak.
 
 ## Hardver megjegyzés (fejlesztői gép, 16 GB RAM)
 
@@ -202,11 +236,18 @@ Windows 11 Pro + WSL2. Ez a következőket jelenti:
 - **Küszöb-kalibráció:** a `RETRIEVAL_MAX_DISTANCE` 0.6-os defaultja
   mért érték: a korpuszon belüli kérdések legjobb cosine távolsága 0.32–0.58,
   a korpuszon kívüliéké 0.62–0.75 — a küszöb a két klaszter közé került.
-  A DEBUG szintű távolságnapló az új hangolás eszköze. (A HTTP-szintű 404-es
-  mintakérés a válaszgeneráló LangGraph-gráf change-ével élődik meg — az API
-  válaszgenerálása ma még stub.)
-- **Az LLM válaszgenerálás** még stub (`ask-api` change): a visszakeresés
-  komponensenként kész, a LangGraph-gráf bekötése a következő change.
+  A DEBUG szintű távolságnapló az új hangolás eszköze.
+- **A válaszgeneráló LLM a GLM Coding Plan** (`glm-5.3-flash`): a FlashX/
+  `-legal` változatok a plánban egyelőre nem elérhetők (csak feltöltött
+  egyenleggel). A kötelező thinking mód miatt a válaszidő 3–6 másodperc, és
+  a thinking tokenek a `max_tokens`-ba számolódnak — a gráf ezért 1024-es
+  kimeneti limittel hív.
+- **Forrás = kontextus-szintű attribúció:** a forráslista a kontextusba tett
+  chunkekből készül (deduplikálva), nem az LLM citációiból — egy chunk
+  szerepelhet a források között anélkül, hogy a válasz konkrétan rá
+  támaszkodott volna.
+- **A lokális LLM** (llama-serverrel, a 8082-es porton) még nem része a
+  lokális módnak — az LLM modell letöltése későbbi change.
 
 ## Skálázás és párhuzamos felhasználók (vektortár nézőpontból)
 

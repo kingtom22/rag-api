@@ -28,12 +28,16 @@ def retrieve(
     try:
         hits = store.similarity_search_with_score(query=question, k=top_k)
     except openai.APITimeoutError as error:
+        # az eredeti hiba részlete a szerver logjába kerül; a kliens generikus választ kap
+        logger.error("embedding hívás időtúllépés: %s", error)
         raise ModelTimeoutError(
             "Az embedding-végpont nem válaszolt határidőn belül (időtúllépés)."
         ) from None
     except openai.APIConnectionError as error:
+        logger.error("embedding végpont nem elérhető: %s", error)
         raise ModelCallError("Az embedding-végpont nem elérhető.") from None
     except openai.APIStatusError as error:
+        logger.error("embedding végpont hiba: %s", error)
         raise ModelCallError("Az embedding-végpont hibát adott.") from None
     logger.debug(
         "visszakeresés: %s (küszöb=%s)",

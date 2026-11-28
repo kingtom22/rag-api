@@ -1,7 +1,9 @@
 """Környezeti változókból és opcionális `.env` fájlból olvasott beállítások."""
 
 from pathlib import Path
+from typing import Literal
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,7 +16,10 @@ class Settings(BaseSettings):
     """
 
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,  # a RAG_PIPELINE alias mellett mezőnévvel is állítható
     )
 
     source_dir: Path = Path("source")
@@ -36,7 +41,7 @@ class Settings(BaseSettings):
     # Az OpenAI-kompatibilis alap: a llama-servernél a /v1/embeddings adja
     # a {"data": [...]} formátumot (a sima /embeddings csupasz tömböt ad).
     embedding_endpoint: str = "http://127.0.0.1:8081/v1"
-    llm_endpoint: str = "http://127.0.0.1:8082"
+    llm_endpoint: str = "http://127.0.0.1:8082/v1"
     # Titok: szándékosan default nélkül; üres = nincs beállítva.
     api_key: str = ""
     # Vektortár (Chroma, embedded mód) és visszakeresés.
@@ -47,3 +52,15 @@ class Settings(BaseSettings):
     # távolsága 0.32-0.58, a korpuszon kívülieké 0.62-0.75 (lásd README).
     retrieval_top_k: int = 4
     retrieval_max_distance: float = 0.6
+    # Válaszgenerálás (LangGraph-gráf, OpenAI-kompatibilis chat-végpont).
+    # Mód: "rag" (valódi gráf) vagy "stub" (modell nélküli helyettesítő —
+    # offline demó/teszt; lásd ask-api: teljes működés külső szolgáltatás nélkül).
+    pipeline_mode: Literal["stub", "rag"] = Field(
+        default="rag",
+        validation_alias=AliasChoices("RAG_PIPELINE", "PIPELINE_MODE"),
+    )
+    # A chat-modell azonosítója a végponton; üresen a `serve` rag módban nem indul.
+    llm_model: str = ""
+    # A chat-hívás határideje másodpercben (a GLM kötelező thinking módja miatt
+    # nagylelkű; mért válaszidő 2,3–3,7 s — lásd add-rag-graph design).
+    llm_timeout: float = 60.0

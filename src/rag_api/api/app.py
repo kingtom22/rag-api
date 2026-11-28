@@ -1,7 +1,8 @@
 """App-factory: az alkalmazás egyetlen felépítési pontja.
 
-A `Settings` dönti el, mi kerül bekötésre (most StubPipeline; a valódi
-RAG-gráf beültetésekor ez a pont változik, az API-réteg többi része nem).
+A `Settings` dönti el, mi kerül bekötésre: `pipeline_mode=rag` esetén a valódi
+RAG-gráf (guard + Chroma + retriever + ChatOpenAI), `stub` esetén a helyettesítő
+komponens. Az API-réteg többi része mindkét módban azonos.
 """
 
 from fastapi import FastAPI
@@ -18,7 +19,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="rag-api",
         description=(
             "RAG-komponenst használó backendalkalmazás — magyar munkajogi "
-            "korpusz kérdés-válasz rendszer (jelenleg stub válaszgenerálóval)."
+            "korpusz kérdés-válasz rendszer."
         ),
         version="0.1.0",
     )
