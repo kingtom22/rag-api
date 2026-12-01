@@ -15,3 +15,12 @@ rá. Az agenteknek szóló tények és döntések az AGENTS.md-ekben élnek.
 
 Helyszínek: `data/markdown/`, `source/`, `source/markdown/`, `src/rag_api/`,
 `src/rag_api/rag/`.
+
+## AI-generated blokk konvenció (README)
+
+A README.md-t a szerző kézzel írja. Az agent által generált tartalom — szöveg,
+táblázat, diagram — mindig `<!-- AI generated -->` és
+`<!-- END AI generated -->` HTML-komment jelölők közé, és kizárólag azok közé
+kerül; a jelölőkön kívüli szöveg a szerző sajátja, ott az agent csak explicit
+kérésre változtat. A blokkon belül tárgyszerű stílus: parancsok, tények, rövid
+indoklások — a meglévő blokkok a formátum mintapéldái.

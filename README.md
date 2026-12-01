@@ -1,6 +1,6 @@
 # rag-api
 
-Ezt a fájlt kézzel írom. Egyrészt kicsit tiszteletlenségnek érzem, másrészt azt akarom demonstrálni hogy amit leírok azt tényleg értem és nem csak kigenráltattam egy agentel.
+Ezt a fájlt kézzel írom. Egyrészt kicsit tiszteletlenségnek érzem, másrészt azt akarom demonstrálni hogy amit leírok azt tényleg értem és nem csak kigenráltattam egy agentel. Van amit agenttel genráltattam, de az inkább kódból generált leírás és architektúra diagram amit amúgy sem kézzel ír az ember.
 
 A részletes telepítési és architektúra-leírás a
 [docs/dev-doc.md](docs/dev-doc.md) fájlban olvasható.
@@ -9,7 +9,77 @@ A részletes telepítési és architektúra-leírás a
 
 # Probléma rövid bemutatása
 
-Laikus emberek nehezen tájékozódnak a jogi világban a szaktanácsadás drága a generikus agentek (chatgpt gemini) nem jogi tanácsadásra lett kitalálva generikus keresővel rendelkezik, így nem lesz oyan pontos mint egy speciálisan erre készített RAG rendszer. Érdekesség, létezik már ilyen: ennél akarok majd jobbat csinálni: [Mesterséges intelligencia alapú jogi információ kereső](https://jog.gov.hu/en/jogi-informacio-kereso)
+Laikus emberek nehezen tájékozódnak a jogi világban a szaktanácsadás drága a generikus agentek (chatgpt gemini) nem jogi tanácsadásra lett kitalálva generikus keresővel rendelkezik, így nem lesz oyan pontos mint egy speciálisan erre készített RAG rendszer. Érdekesség, létezik már ilyen, ennél akarok majd jobbat csinálni: [Mesterséges intelligencia alapú jogi információ kereső](https://jog.gov.hu/en/jogi-informacio-kereso)
+
+<!-- AI generated -->
+# Architektúra
+
+A rétegek a kiírás §3 szerint különülnek el: API-réteg, alkalmazáslogika,
+RAG-folyamat (LangGraph), tároló- és modellintegrációk, konfiguráció. Egy
+ekérés útja: bemenet-ellenőrzés → visszakeresés (kérdés vektorizálása,
+küszöbszűrt hasonlósági keresés a Chroma-indexben) → válaszgenerálás →
+`answer` + `sources`; a hibák tartományhibaként (nincs releváns találat,
+modellhiba, időtúllépés) jutnak el az egységes problem+json leképezésig.
+
+```mermaid
+flowchart TD
+    C([Kliens]) -->|"POST /ask — question"| R
+    R -->|"200 — answer + sources"| C
+
+    subgraph API["API réteg · rag_api/api"]
+        R["routes.py — POST /ask, GET /health<br/>bemenet-ellenőrzés: 1–1000 karakter"]
+        ERR["errors.py — RFC 9457 problem+json<br/>404 · 422 · 502 · 504 · 500"]
+    end
+
+    subgraph ALK["Alkalmazáslogika · rag_api/rag"]
+        P["pipeline.py — RagPipeline protokoll<br/>RAG_PIPELINE: stub vagy rag"]
+        G["graph.py — LangGraph<br/>retrieve → generate"]
+    end
+
+    subgraph TAR["Vektortár · rag_api/store"]
+        RET["retriever.py — top-k + küszöbszűrés<br/>cosine ≤ 0.6, különben nincs találat"]
+        CH[("Chroma — data/chroma<br/>induláskor nyílik meg, utána read-only")]
+    end
+
+    subgraph MOD["Modell-integráció · OpenAI-kompatibilis"]
+        EMB["embeddings.py<br/>kérdés vektorizálása"]
+        LLM["ChatOpenAI<br/>kontextusból válasz (timeout)"]
+    end
+
+    EXT["Külső modellvégpontok — cseréjük csak konfiguráció:<br/>embedding: llama-server :8081 vagy felhős végpont<br/>LLM: llama-server :8082 (ingyenes mód) vagy GLM felhős (elsődleges)"]
+
+    CFG["Settings · rag_api/config.py<br/>env / .env — USE_LOCAL_LLM, küszöb, top_k"]
+
+    subgraph ELOK["Offline adat-előkészítés (indítás előtt)"]
+        direction LR
+        SRC[("source/ — html + markdown, verziókezelt")]
+        MD[("data/markdown")]
+        SRC -->|"rag-api convert,<br/>friss klónban bootstrap"| MD
+        MD -->|"rag-api index — chunkolás + embedding"| CH
+    end
+
+    R --> P
+    P --> G
+    G -->|"retrieve"| RET
+    RET --> EMB
+    RET --> CH
+    G -->|"generate"| LLM
+    EMB --> EXT
+    LLM --> EXT
+    P -.->|"tartományhibák → 404/502/504"| ERR
+    CFG -.->|"pipeline mód, küszöb, top_k"| ALK
+    CFG -.->|"USE_LOCAL_LLM, végpontok"| EXT
+```
+
+- A `sources` lista a kontextusba kerülő chunkek `document`/`section`
+  metaadatából készül, deduplikálva — nem az LLM-től kérjük a hivatkozást.
+- A modellvégpontok cseréje kizárólag konfiguráció (`USE_LOCAL_LLM`,
+  `EMBEDDING_ENDPOINT`, `LLM_ENDPOINT`): lokális llama-server és felhős
+  szolgáltató ugyanazt az OpenAI-kompatibilis klienst használja.
+- A vektorindex offline lépés (`rag-api index`); futó API mellett a Chroma
+  csak olvasásra használt. A részletes indoklások:
+  [docs/dev-doc.md](docs/dev-doc.md).
+<!-- END AI generated -->
 
 <!-- AI generated -->
 # Telepítés
@@ -137,3 +207,7 @@ Magára a requestre vonatkozó korlátokat inkább egy proxy-ba tennném, mint r
 
 - Szűk keresztmetszetek: mit tartasz a fő korlátnak, milyen metrikákat figyelnél, és milyen sorrendben fejlesztenél tovább?
 Most a chroma fájlos implementálása miatt nem lehetne ezt jól skálázni. Először chroma szerver móddal lehetne ezt egy eloszott rendszerré alakítani és minden podban futna a mostani megoldás és ezek csatlakoznának egy chroma szerver podhoz. Itt már lehetne dinamikusan több podot indítani, ha nő a kérések száma. Fontos az is hogy hogyan nő források mérete, jó lenne ha működne az összes hatályos magyar jogszabállyal, ez növeli a vektoradatbázis kigenerálásának idejét, itt be kellene vezetni az upsert logikát az idősopórlás miatt. A következő az hogy pgvectorra vagy qdrant-ra váltani, pgvectorral lehetne gyorsítani az adatbázis elérésen qdrant-al meg a vektoros keresésen.
+
+# Fejlesztési irányok
+
+Chroma külön podban fusson és ne fájla lapon hanem szerver módban legyen kezelve. Skálázni az adatokat: összes hatályos jogszabály és a több rag api podot indítani a terhelésnek megfelelően.
