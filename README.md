@@ -5,16 +5,70 @@ Ezt a fájlt kézzel írom. Egyrészt kicsit tiszteletlenségnek érzem, másré
 A részletes telepítési és architektúra-leírás a
 [docs/dev-doc.md](docs/dev-doc.md) fájlban olvasható.
 
-A repóban HUMANS.md konvenció él: az egyes mappákban lévő `HUMANS.md`
-fájlok a szerző kézzel írt személyes jegyzetei — az agent ezeket nem
-írja felül, csak explicit hivatkozásra veszi figyelembe. Részletek:
-[AGENTS.md](AGENTS.md).
-
 ---
 
+# Probléma rövid bemutatása
+
+Laikus emberek nehezen tájékozódnak a jogi világban a szaktanácsadás drága a generikus agentek (chatgpt gemini) nem jogi tanácsadásra lett kitalálva generikus keresővel rendelkezik, így nem lesz oyan pontos mint egy speciálisan erre készített RAG rendszer. Érdekesség, létezik már ilyen: ennél akarok majd jobbat csinálni: [Mesterséges intelligencia alapú jogi információ kereső](https://jog.gov.hu/en/jogi-informacio-kereso)
+
+<!-- AI generated -->
+# Telepítés
+
+Python >= 3.12 kell; a függőségek kizárólag a rögzített `requirements.lock`-ból
+települnek (a teszteké is — pytest, httpx benne van), így minden gép ugyanazt kapja:
+
+```
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.lock   # Linuxon: .venv/bin/pip
+.venv/Scripts/pip install --no-deps .            # az alkalmazás + rag-api CLI
+```
+
+Konfiguráció: másold a `.env.example`-t `.env`-re és igazítsd szükség szerint
+(opcionális — minden beállítás sima env-változóként is működik; felhős LLM-hez
+kell az `API_KEY`).
+
+**Adat-előkészítés:** a jogszabály-korpusz verziókezelve van
+(`source/markdown/`), és a `rag-api index` friss klónban maga átmásolja onnan —
+semmi előkészítés nem kell előtte. (A `rag-api convert` csak akkor kell, ha a
+`source/html`-ből újragenerálod a markdownokat.)
+
+**Indítás:**
+
+```
+rag-api index    # vektorindex építése — élő embedding végpontot hív (alap: llama-server :8081)
+rag-api serve    # API a 127.0.0.1:8000-en — induláskor ellenőrzi a végpontokat és az indexet
+```
+
+A modell-végpontok teljes lokális beállítása (llama.cpp motor + modellfájlok
+letöltése, két llama-server indítása, hardverigény) 7 lépésben:
+[docs/dev-doc.md](docs/dev-doc.md). Modellszerver nélküli gyors próba:
+`RAG_PIPELINE=stub` mellett semmilyen végpont nem kell.
+
+## Tesztfuttatás
+
+```
+.venv/Scripts/pytest
+```
+
+Offline fut, fizetős szolgáltatás és hálózat nélkül (a modell- és
+tárolókomponensek helyettesítőkkel).
+
+## Mintakérés
+
+```
+curl -s http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
+  -d '{"question": "Mennyi a próbaidő, és hogyan bővíthető?"}'
+```
+
+További mintakérések (pl. nem korpusz-kérdés → 404 problem+json):
+[docs/dev-doc.md](docs/dev-doc.md).
+<!-- END AI generated -->
+
+# Megoldás
 TDD-vel fejlesztettem először csináltam pár end to end testet, mert az agentic fejlesztésnél ez nagyon fontos hogy tudja magát ellenőrizni az agent, utána fejlesztem le a rag megoldást
 
-local llama.cpp engine: egy amd 5000-es szériáju laptop cpu-m van, azon fogom futtatni az embedding modelt a nyelvi modelt meg apin keresztül openai completions api-t használok. A lokális llm futtatást csak dokumentálom és hozzáadom a cli-hez, ezen a hardware-en kis modeleket sem érdemes futtatni mert a memória sávszélesség csak 50 GB/s ami itt a szűk keresztmetszet és azzal kb 400 token generálás 1 két percbe is telne, ami a fejlesztéshez nagyon kényelmetlen
+## Local llm erőforrás probléma
+Local llama.cpp engine: egy amd 5000-es szériáju laptop cpu-m van, azon fogom futtatni az embedding modelt a nyelvi modelt meg apin keresztül openai completions api-t használok. A lokális llm futtatást csak dokumentálom és hozzáadom a cli-hez, ezen a hardware-en kis modeleket sem érdemes futtatni mert a memória sávszélesség csak 50 GB/s ami itt a szűk keresztmetszet és azzal kb 400 token generálás 1-2 percbe is telne, ami a fejlesztéshez nagyon kényelmetlen.
 
 ## Konvertáló eszközök
 
@@ -39,7 +93,7 @@ szóba jött még ~600m paraméterszámú model ami llama.cpp ben támogatott:
  - snowflake-arctic-embed-l-v2.0
  - bge-m3
  - embeddinggemma-2
-az ezekról szóló kutatásaim a docs/reseach mappában találhatóak
+az ezekról szóló kutatásaim a docs/research mappában találhatóak
 
  llm-nek jó glm 5.3 flash-t használtam a z.ai előfizetésemből de jobb lett volna a glm 5.3 legal ami egy jogi szövegekre fine-tuneolt model
 

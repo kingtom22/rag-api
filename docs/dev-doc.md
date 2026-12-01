@@ -6,6 +6,36 @@ a projekt README-je mostantól kézzel készül.
 RAG-komponenst használó backendalkalmazás — magyar munkajogi korpusz
 kérdés-válasz rendszer. (A projekt OpenSpec change-ekenként épül fel.)
 
+## Telepítés és tesztek
+
+Python >= 3.12 kell (fejlesztve 3.14-en). A függőségek kizárólag a rögzített
+`requirements.lock`-ból települnek — a teszteké is (pytest, httpx benne van),
+így minden gép ugyanazokat a verziókat kapja. Az első telepítéshez internet
+kell (a build izolációhoz és a letöltésekhez):
+
+```
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.lock   # Windows; Linuxon: .venv/bin/pip
+.venv/Scripts/pip install --no-deps .            # az alkalmazás + rag-api CLI
+```
+
+A `--no-deps` szándékos: a feloldást kizárólag a lock vezeti (a pyproject
+verziótartományai csak tájékoztatók) — a Dockerfile is így telepít.
+
+### Tesztfuttatás
+
+```
+.venv/Scripts/pytest
+```
+
+A teljes tesztkorpusz **offline és fizetős szolgáltatás nélkül fut**: a
+modell- és tárolókomponensek helyettesítőkkel (fake/mock), az integrációs
+láncok (API, RAG-gráf, vektortár) tmp könyvtárakkal és fake embeddinggel
+futnak — hálózat és API-kulcs nem kell hozzájuk. A valódi szolgáltatásokat
+használó ellenőrzés nem pytest-lépés, hanem a lokális mód 7 lépéses
+futtatása (lent) vagy a felhős módú `rag-api serve` (preflight a valódi
+végpontokkal).
+
 ## Lokális modellmotor beszerzése (llama.cpp)
 
 Az ingyenes, lokális futtatási mód alapja a llama.cpp motorja. A megfelelő
@@ -83,6 +113,26 @@ kell. A pin a `Settings`-ben (`EMBEDDING_MODEL_REPO` / `EMBEDDING_MODEL_FILE` /
 API névtelen hívása rate limit alá eshet — a parancs kézi, alkalmi futtatásra
 csinált.
 
+## HTML-források konvertálása (`rag-api convert`)
+
+A verziókezelt HTML-forrásokat (`source/html/`) konvertálja markdownná a
+`data/markdown/` könyvtárba — ez a korpusz újragenerálható forrása:
+
+```
+rag-api convert
+```
+
+- **Mikor kell:** ha a HTML-források változnak (új jogszabályváltozat,
+  hatály-frissítés) vagy saját HTML-forrást adsz hozzá. Friss klónban
+  **elhagyható**: ha a `data/markdown`-ban nincs jogszabály-md, az
+  `rag-api index` maga átmásolja a verziókezelt `source/markdown/` korpuszt
+  (bootstrap) — lásd a Vektorindex fejezetet.
+- **Hibatűrés:** egy hibás fájl nem állítja le a futást — a hiba a fájl
+  nevével a stderrre kerül, a többi fájl konvertálása folytatódik; a kilépési
+  kód jelzi, ha bármelyik fájl elbukott.
+- **Célzott kinyerés:** csak a jogszabály-szöveg konténer (`#tartalom`) jut
+  át; a hatály-banner, a navigáció és a horgonyok kiszűrve.
+
 ## Vektorindex építése (`rag-api index`)
 
 A konvertált markdown-korpuszból egyetlen parancs építi fel a kereshető
@@ -91,6 +141,12 @@ vektorindexet (Chroma, embedded mód):
 ```
 rag-api index
 ```
+
+Friss klónban a `data/markdown` gyakorlatilag üres (a jogszabály-korpusz
+nincs verziókezelve): a parancs ilyenkor **bootstrapként** a verziókezelt
+`source/markdown/` könyvtárból tölti fel a jogszabály-mdeket, és kiírja a
+másolt fájlok számát. A jegyzetfájlok (`HUMANS.md`, `AGENTS.md`) mindig
+kizárásra kerülnek az indexelésből — sosem kerülnek be az indexbe.
 
 A parancs **teljes rebuildet** hajt végre: az új index egy munkakönyvtárban
 épül fel, és csak a sikeres, megszámolt feltöltés után cserélődik a helyére —
@@ -201,16 +257,17 @@ Megjegyzések:
 ```
 rag-api engine download                                        # 1. llama.cpp motor (~40 MB)
 rag-api model download                                         # 2. mindkét modell (~609 MB + ~3 GB)
-llama-server --embeddings -m tools/models/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf --port 8081   # 3. embedding szerver
-llama-server -m tools/models/ggml-org/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf --port 8082 -c 8192 --reasoning-budget 0                      # 4. chat szerver
-rag-api index                                                  # 5. vektorindex (~2400 chunk)
-rag-api serve                                                  # 6. API a 8000-es porton
+rag-api convert                                                # 3. HTML→markdown (friss klónban elhagyható: az index a source/markdown-ból pótolja a korpuszt)
+llama-server --embeddings -m tools/models/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf --port 8081   # 4. embedding szerver
+llama-server -m tools/models/ggml-org/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf --port 8082 -c 8192 --reasoning-budget 0                      # 5. chat szerver
+rag-api index                                                  # 6. vektorindex (~2400 chunk)
+rag-api serve                                                  # 7. API a 8000-es porton
 ```
 
-A 3. és 4. lépés a letöltött `llama-server` binárissal fut (pl.
+A 4. és 5. lépés a letöltött `llama-server` binárissal fut (pl.
 `tools/llama-cpp/b12816/llama-server.exe`); a végpontok az
 `EMBEDDING_ENDPOINT`-en és az `LLM_ENDPOINT`-en válaszolnak, az alkalmazást
-külön konfigurálni nem kell. A 4. lépés `-c 8192`-je a kontextus-ablak:
+külön konfigurálni nem kell. Az 5. lépés `-c 8192`-je a kontextus-ablak:
 4 chunk kontextusa (~2k token) plusz az 1024-es kimeneti keret fér bele; a
 `--reasoning-budget 0` a Qwen3.5 alapból bekapcsolt thinking módját kapcsolja
 ki — a RAG-kérdésekre a válasz kivonatoló, a thinking önmagában túlfogyasztaná
@@ -311,7 +368,7 @@ Windows 11 Pro + WSL2. Ez a következőket jelenti:
   lassabb, mint a felhős modell 3–6 másodperce, és a válaszminőség is gyengébb
   lehet. A default ezért `false` (a fejlesztés felhős LLM-mel történt, lásd
   `.env.example`); a lokális mód a feladatkiírás §4-es ingyenes alternatívája.
-  Az llama-server indítása kézi (fent, 4. lépés) —
+  Az llama-server indítása kézi (fent, 4–5. lépés) —
   tudatos simplifikáció, az embedding szerver is kézi indítású.
 - **Forrás = kontextus-szintű attribúció:** a forráslista a kontextusba tett
   chunkekből készül (deduplikálva), nem az LLM citációiból — egy chunk
