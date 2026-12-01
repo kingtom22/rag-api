@@ -134,6 +134,45 @@ További mintakérések (pl. nem korpusz-kérdés → 404 problem+json):
 [docs/dev-doc.md](docs/dev-doc.md).
 <!-- END AI generated -->
 
+<!-- AI generated -->
+# Konténerizáció (Docker)
+
+A publikált Docker Hub-image (`kingtom22/rag-api:0.1.0`) a beépített
+vektorindexszel együtt mindent tartalmaz, ami az `/ask` kiszolgálásához
+kell — lokális indexelés nélkül:
+
+```
+docker pull kingtom22/rag-api:0.1.0
+
+docker run --rm -p 8000:8000 --name rag-api \
+  -e EMBEDDING_ENDPOINT=http://host.docker.internal:8081/v1 \
+  -e LLM_ENDPOINT=https://api.z.ai/api/coding/paas/v4 \
+  -e LLM_MODEL=glm-5.3-flash \
+  -e API_KEY=<a kulcsod> \
+  kingtom22/rag-api:0.1.0
+
+curl http://localhost:8000/health    # {"status":"ok"}
+```
+
+A modellvégpontok a konténeren kívül futnak (llama-server a hoston vagy
+felhős szolgáltató); a konténer env-konfigurációval csatlakozik — Docker
+Desktop alatt a host elérése `host.docker.internal`. Modell nélküli gyors
+próbához `RAG_PIPELINE=stub` env elegendő.
+
+- Biztonság: a runtime Docker Hardened Image (`dhi.io/python:3.14-debian13`)
+  — nonroot (uid 65532), shell nélküli; titok nincs a képben, a kulcs csak
+  env-ből megy (az `.env` a `.dockerignore`-ben).
+- Méret ~0,95 GB (linux/amd64; a venv a fő tétel).
+- Repóból build: a `data/chroma` index nincs verziókezelve (élő embedding
+  végpont építi), így friss klónból a build az index hiányára tiszta
+  hibaüzenettel áll le — használd a publikált image-t, vagy futtasd előbb
+  a `rag-api index`-et. A DHI alap image-hez `docker login dhi.io` kell
+  (ingyenes Docker-fiók).
+- `docker-compose.yml` szándékosan nincs: egyetlen szolgáltatás fut
+  konténerben, a modellszerverek külsőek. A teljes Docker-fejezet:
+  [docs/dev-doc.md](docs/dev-doc.md).
+<!-- END AI generated -->
+
 # Megoldás
 TDD-vel fejlesztettem először csináltam pár end to end testet, mert az agentic fejlesztésnél ez nagyon fontos hogy tudja magát ellenőrizni az agent, utána fejlesztem le a rag megoldást
 
