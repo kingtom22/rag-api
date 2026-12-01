@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,8 +34,14 @@ class Settings(BaseSettings):
     embedding_model_repo: str = "Qwen/Qwen3-Embedding-0.6B-GGUF"
     embedding_model_file: str = "Qwen3-Embedding-0.6B-Q8_0.gguf"
     embedding_model_revision: str = "370f27d7550e0def9b39c1f16d3fbaa13aa67728"
-    # A lokális LLM kapcsolója: a `model download` defaultját és a serve
-    # preflightot befolyásolja (az LLM letöltés még nincs implementálva).
+    # A válaszgeneráló LLM GGUF pin-je (rag-api model download llm) —
+    # ggml-org konverzió (a llama.cpp csapaté); lásd add-local-llm-mode design D1.
+    llm_model_repo: str = "ggml-org/Qwen3.5-4B-GGUF"
+    llm_model_file: str = "Qwen3.5-4B-Q4_K_M.gguf"
+    llm_model_revision: str = "8d43d974efc48399cb58957ad49c8b26bf5a109c"
+    # A lokális LLM kapcsolója: a `model download` defaultját, a modell-név
+    # defaultját és a serve preflightot befolyásolja. Default false: a fejlesztés
+    # felhős LLM-mel történt (lásd .env.example), a lokális mód az ingyenes alternatíva.
     use_local_llm: bool = False
     # Modell-végpontok (a `rag-api serve` preflight ellenőrzi őket).
     # Az OpenAI-kompatibilis alap: a llama-servernél a /v1/embeddings adja
@@ -64,3 +70,16 @@ class Settings(BaseSettings):
     # A chat-hívás határideje másodpercben (a GLM kötelező thinking módja miatt
     # nagylelkű; mért válaszidő 2,3–3,7 s — lásd add-rag-graph design).
     llm_timeout: float = 60.0
+
+    @model_validator(mode="after")
+    def _default_llm_model_from_local_pin(self) -> "Settings":
+        """Lokális LLM mellett az üres modell-név a pinált fájl nevéből defaultol.
+
+        A llama-server a chat `model` mezőt figyelmen kívül hagyja (a szerver
+        azt a modellt szolgálja, amellyel indították), az SDK viszont megköveteli
+        a mezőt — így a `serve` és a gráf konfiguráció nélkül is elindul.
+        Felhős módban az üres név marad üres (a preflight ilyenkor nem indul).
+        """
+        if self.use_local_llm and not self.llm_model:
+            self.llm_model = Path(self.llm_model_file).stem
+        return self

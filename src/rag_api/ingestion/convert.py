@@ -5,6 +5,11 @@ zajlista: `src/rag_api/AGENTS.md`. A szelektorok ezért itt élnek egy helyen.
 """
 
 import re
+import shutil
+from pathlib import Path
+
+from rag_api.config import Settings
+from rag_api.store.chunking import NOTE_FILES
 
 from bs4 import BeautifulSoup
 from markdownify import MarkdownConverter
@@ -19,6 +24,28 @@ _NOISE_LINE_PATTERNS = (
 
 class ConversionError(ValueError):
     """A HTML nem tartalmaz azonosítható jogszabányszöveget."""
+
+
+def bootstrap_corpus(settings: Settings) -> int:
+    """Üres data/markdown feltöltése a verziókezelt source/markdown-ból.
+
+    Ha a markdown-könyvtárban nincs egyetlen jogszabály-md sem (friss klón:
+    ott csak a jegyzetfájl lehet), átmásolja a source/markdown/*.md fájlokat,
+    a jegyzetfájlokat mindkét helyen kihagyva. Visszaadja a másolt fájlok
+    számát; ha már van korpusz, nem nyúl semmihez (0) — a convert ekkor
+    nem is kell, csak a source/html újrakonvertálásához kell.
+    """
+    markdown_dir = settings.markdown_dir
+    markdown_dir.mkdir(parents=True, exist_ok=True)
+    if any(f.name not in NOTE_FILES for f in markdown_dir.glob("*.md")):
+        return 0
+    copied = 0
+    for path in sorted((settings.source_dir / "markdown").glob("*.md")):
+        if path.name in NOTE_FILES:
+            continue
+        shutil.copy2(path, markdown_dir / path.name)
+        copied += 1
+    return copied
 
 
 def convert_html(html: str) -> str:

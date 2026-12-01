@@ -1,8 +1,9 @@
 """Preflight tesztek: mockolt HTTP probe, végzetes és figyelmeztető esetek.
 
-A serve spec (add-rag-graph delta) szerint: rag módban MINDKÉT végpontot
-ellenőrzi a rendszer (felhős LLM-mel is), és megköveteli az LLM_MODEL-t;
-stub módban egyik végpontot sem és a modell-név sem kell.
+A serve spec szerint: rag módban MINDKÉT végpontot ellenőrzi a rendszer
+(felhős LLM-mel is), és felhős módban megköveteli az LLM_MODEL-t; lokális
+LLM-mel az üres modell-név a pinált lokális modellből defaultol; stub módban
+egyik végpontot sem és a modell-név sem kell.
 """
 
 import urllib.error
@@ -110,11 +111,21 @@ def test_nem_elereheto_llm_vegpont_true_esetben_vedzetes(tmp_path, monkeypatch):
 
 
 def test_hianyzo_llm_model_rag_modban_vedzetes(tmp_path, monkeypatch):
-    """Üres LLM_MODEL rag módban: indulási hiba, a beállítást és a megoldást nevesítve."""
-    settings = rag_settings(llm_model="")
+    """Üres LLM_MODEL rag módban felhős LLM-mel: indulási hiba, a beállítást és a megoldást nevesítve."""
+    settings = rag_settings(llm_model="", use_local_llm=False)
     patch_probe(monkeypatch, ok_urls={settings.embedding_endpoint, settings.llm_endpoint})
     with pytest.raises(ServePreflightError, match="LLM_MODEL"):
         run_preflight(settings)
+
+
+def test_hianyzo_llm_model_lokalis_llm_mellett_pinbol_defaultol(tmp_path, monkeypatch):
+    """Lokális LLM (use_local_llm=true): az üres modell-név a pinból defaultol, az API kulcs nélkül is elindul."""
+    settings = rag_settings(llm_model="", use_local_llm=True, api_key="")
+    patch_probe(monkeypatch, ok_urls={settings.embedding_endpoint, settings.llm_endpoint})
+    report = run_preflight(settings)
+    assert report.checked == (settings.embedding_endpoint, settings.llm_endpoint)
+    assert report.warnings == ()  # sem kulcs-figyelmeztetés, sem egyéb
+    assert settings.llm_model == "Qwen3.5-4B-Q4_K_M"
 
 
 def test_hianyzo_llm_model_stub_modban_nem_akadaly(tmp_path, monkeypatch):

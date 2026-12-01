@@ -41,17 +41,28 @@ class ModelDownloadResult:
     reused: bool
 
 
-def model_target(settings: Settings) -> Path:
+def model_pins(settings: Settings, target: str = "embedding") -> tuple[str, str, str]:
+    """A target szerinti pin-tripla: (repo, fájl, revision) — D2 az add-local-llm-mode-ban."""
+    if target == "embedding":
+        return (
+            settings.embedding_model_repo,
+            settings.embedding_model_file,
+            settings.embedding_model_revision,
+        )
+    if target == "llm":
+        return (settings.llm_model_repo, settings.llm_model_file, settings.llm_model_revision)
+    raise ValueError(f"Ismeretlen target: {target!r} (választható: embedding, llm)")
+
+
+def model_target(settings: Settings, target: str = "embedding") -> Path:
     """A modellfájl célútvonala: `{models_dir}/{repo}/{fájl}` (D3)."""
-    return settings.models_dir / settings.embedding_model_repo / settings.embedding_model_file
+    repo, file, _ = model_pins(settings, target)
+    return settings.models_dir / repo / file
 
 
-def resolve_url(settings: Settings) -> str:
-    return HF_RESOLVE.format(
-        repo=settings.embedding_model_repo,
-        revision=settings.embedding_model_revision,
-        file=settings.embedding_model_file,
-    )
+def resolve_url(settings: Settings, target: str = "embedding") -> str:
+    repo, file, revision = model_pins(settings, target)
+    return HF_RESOLVE.format(repo=repo, revision=revision, file=file)
 
 
 def fetch_model_meta(repo: str, revision: str, file: str) -> tuple[str, int]:
@@ -84,31 +95,27 @@ def fetch_model_meta(repo: str, revision: str, file: str) -> tuple[str, int]:
     raise ModelError(f"A pinált fájl nem található a repóban: {repo}@{revision[:12]} / {file}")
 
 
-def download_model(settings: Settings, *, force: bool = False) -> ModelDownloadResult:
-    """A pinált embedding modell letöltése; hiba esetén ModelError.
+def download_model(
+    settings: Settings, *, target: str = "embedding", force: bool = False
+) -> ModelDownloadResult:
+    """A pinált modell letöltése target szerint (embedding vagy llm); hiba esetén ModelError.
 
     A letöltés a `.part` fájlba streamel, közben számolja a sha256-ot,
     és csak ellenőrzés után nevezi át a célra — megszakadt letöltés vagy
     eltérő checksum nem hagy részleges állapotot a célútvonalon.
     """
-    target = model_target(settings)
-    if target.is_file() and not force:
+    repo, file, revision = model_pins(settings, target)
+    target_path = model_target(settings, target)
+    if target_path.is_file() and not force:
         return ModelDownloadResult(
-            repo=settings.embedding_model_repo,
-            revision=settings.embedding_model_revision,
-            file=settings.embedding_model_file,
-            target=target,
-            size_bytes=target.stat().st_size,
-            reused=True,
+            repo=repo, revision=revision, file=file,
+            target=target_path, size_bytes=target_path.stat().st_size, reused=True,
         )
-    expected_sha, _ = fetch_model_meta(
-        settings.embedding_model_repo, settings.embedding_model_revision,
-        settings.embedding_model_file,
-    )
-    part = target.with_name(target.name + ".part")
+    expected_sha, _ = fetch_model_meta(repo, revision, file)
+    part = target_path.with_name(target_path.name + ".part")
     part.parent.mkdir(parents=True, exist_ok=True)
     hasher = hashlib.sha256()
-    request = urllib.request.Request(resolve_url(settings), headers={"User-Agent": UA})
+    request = urllib.request.Request(resolve_url(settings, target), headers={"User-Agent": UA})
     try:
         with (
             urllib.request.urlopen(request, timeout=120) as response,
@@ -119,7 +126,9 @@ def download_model(settings: Settings, *, force: bool = False) -> ModelDownloadR
                 out.write(chunk)
     except urllib.error.HTTPError as error:
         part.unlink(missing_ok=True)
-        raise ModelError(f"A letöltés elbukott (HTTP {error.code}): {resolve_url(settings)}") from None
+        raise ModelError(
+            f"A letöltés elbukott (HTTP {error.code}): {resolve_url(settings, target)}"
+        ) from None
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         part.unlink(missing_ok=True)
         raise ModelError(f"A letöltés megszakadt: {error}") from None
@@ -130,12 +139,8 @@ def download_model(settings: Settings, *, force: bool = False) -> ModelDownloadR
             "a fájl törölve. Próbáld újra (`--force`), és ha marad, ellenőrizd a pin-t."
         )
     size_bytes = part.stat().st_size
-    part.replace(target)
+    part.replace(target_path)
     return ModelDownloadResult(
-        repo=settings.embedding_model_repo,
-        revision=settings.embedding_model_revision,
-        file=settings.embedding_model_file,
-        target=target,
-        size_bytes=size_bytes,
-        reused=False,
+        repo=repo, revision=revision, file=file,
+        target=target_path, size_bytes=size_bytes, reused=False,
     )

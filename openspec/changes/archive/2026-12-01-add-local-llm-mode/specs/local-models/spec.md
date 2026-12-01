@@ -1,0 +1,67 @@
+# Spec Delta: local-models
+
+## MODIFIED Requirements
+
+### Requirement: Alapértelmezett target a konfigurációból
+
+A `rag-api model download` parancs pozicionális target nélkül KELL (SHALL) a
+konfiguráció szerint döntsön: `use_local_llm=false` esetén az embedding modellt
+töltse le; `use_local_llm=true` esetén az alapértelmezett halmaz mindkét modell
+— az embedding és az LLM — letöltése, a parancs mindkettőt töltse le (a már
+letöltött modellt újratiletöltés nélkül újrahasznosítva).
+
+#### Scenario: Default futás lokális LLM nélkül
+
+- **WHEN** a parancs target nélkül fut, és `use_local_llm=false`
+- **THEN** az embedding modell letöltése zajlik, és a parancs a letöltés
+  eredményével zár
+
+#### Scenario: Default futás lokális LLM-mel
+
+- **WHEN** a parancs target nélkül fut, és `use_local_llm=true`
+- **THEN** mind az embedding, mind az LLM modell letöltése megtörténik, és a
+  parancs mindkét eredménnyel zár
+
+### Requirement: Explicit targetválasztás
+
+A parancs KELL (SHALL) fogadja a pozicionális `embedding` és `llm` targetet. Az
+`embedding` target az embedding modellt töltse le. Az `llm` target a
+`Settings`-ben rögzített LLM pin (repo, fájl, revision) alapján töltse le az
+LLM modellt, ugyanazzal a sha256-ellenőrzött, atomi letöltési és
+újrahasznosítási viselkedéssel, mint az embedding target — függetlenül a
+`use_local_llm` beállítástól.
+
+#### Scenario: Explicit embedding target
+
+- **WHEN** a parancs `embedding` targettel fut
+- **THEN** az embedding modell letöltése zajlik, függetlenül a
+  `use_local_llm` beállítástól
+
+#### Scenario: Explicit llm target
+
+- **WHEN** a parancs `llm` targettel fut
+- **THEN** az LLM modell a rögzített pin alapján töltődik, és a parancs az
+  útvonal, a forrás pin és a méret megadásával zár
+
+## ADDED Requirements
+
+### Requirement: Rögzített pin alapú LLM letöltés sha256 ellenőrzéssel
+
+A parancs KELL (SHALL) az LLM modellt a `Settings`-ben rögzített LLM repo,
+fájl és revision pin alapján töltse a célútvonalra `{models_dir}/{repo}/{fájl}`,
+és a letöltött fájl sha256 összegét ellenőrizze a Hugging Face API-ból lekért
+értékkel; eltérés esetén a hibás fájlt ne hagyja a célútvonalon, hanem érthető
+hibával lépjen ki.
+
+#### Scenario: Sikeres LLM letöltés
+
+- **WHEN** a parancs `llm` targettel fut hálózati hozzáféréssel
+- **THEN** a fájl a `{models_dir}/{repo}/{fájl}` útvonalon található, és a
+  parancs az útvonal, a forrás pin és a méret megadásával zár
+
+#### Scenario: LLM checksum eltérés
+
+- **WHEN** a letöltött LLM fájl sha256 összege nem egyezik a Hugging Face API
+  által publikált értékkel
+- **THEN** a parancs érthető hibával lép ki, és a célútvonalon nem marad hibás
+  fájl

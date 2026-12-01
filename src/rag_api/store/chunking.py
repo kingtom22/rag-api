@@ -39,13 +39,17 @@ def _body_without_headers(text: str) -> str:
     return "\n".join(lines[start:]).strip()
 
 
+# Személyes/agent-jegyzet fájlnevek — sosem korpusz (a bootstrap sem másolja át őket).
+NOTE_FILES = frozenset({"HUMANS.md", "AGENTS.md"})
+
+
 def chunk_markdown(markdown_dir: Path) -> list[Document]:
     """A könyvtár összes `.md` fájljából determinisztikus chunk-listát készít."""
-    files = sorted(markdown_dir.glob("*.md"))
+    files = sorted(f for f in markdown_dir.glob("*.md") if f.name not in NOTE_FILES)
     if not files:
         raise ChunkingError(
             f"Nincsenek markdown fájlok a konfigurált könyvtárban: {markdown_dir} "
-            "(futtasd előbb: rag-api convert)"
+            "(a data/markdown és a source/markdown egyaránt korpusz nélküli)"
         )
 
     header_splitter = MarkdownHeaderTextSplitter(_HEADERS, strip_headers=False)

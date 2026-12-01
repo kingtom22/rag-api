@@ -7,7 +7,7 @@ from rag_api.config import Settings
 from rag_api.engine.detect import EngineError
 from rag_api.engine.download import install_engine
 from rag_api.models import ModelError, download_model
-from rag_api.ingestion.convert import convert_html
+from rag_api.ingestion.convert import bootstrap_corpus, convert_html
 
 
 def main() -> None:
@@ -40,7 +40,7 @@ def main() -> None:
     model_subparsers = model_parser.add_subparsers(dest="model_command", required=True)
     model_download_parser = model_subparsers.add_parser(
         "download",
-        help="A pinált embedding modell letöltése (az LLM letöltés még nem implementált)",
+        help="A pinált modell(ek) letöltése: embedding és/vagy llm",
     )
     model_download_parser.add_argument(
         "target",
@@ -49,7 +49,7 @@ def main() -> None:
         default=None,
         help=(
             "Mit töltsön le: embedding vagy llm; hiányában a use_local_llm "
-            "dönt (alap: embedding)"
+            "dönt (false: embedding, true: mindkettő)"
         ),
     )
     model_download_parser.add_argument(
@@ -77,40 +77,27 @@ def main() -> None:
 
 
 def run_model_download(settings: Settings, *, target: str | None = None, force: bool = False) -> int:
-    """A pinált modell letöltése; a target defaultját a use_local_llm dönti.
+    """A pinált modell(ek) letöltése; a target defaultját a use_local_llm dönti (D6).
 
-    Az `llm` target — az LLM letöltés implementálásáig — letöltés nélkül,
-    érthető hibával zár (a README továbbfejlesztési lehetőségként dokumentálja).
+    Target nélkül use_local_llm=false: csak az embedding; use_local_llm=true:
+    mindkét modell (embedding, majd llm). Hiba esetén érthető üzenet, nem nulla kilépés.
     """
     if target is None:
-        if settings.use_local_llm:
-            print(
-                "HIBA: a default target az LLM modellt is igényelné "
-                "(use_local_llm=true), de az LLM letöltése még nem implementált. "
-                "Explicit letöltés: rag-api model download embedding",
-                file=sys.stderr,
-            )
+        targets = ["embedding", "llm"] if settings.use_local_llm else ["embedding"]
+    else:
+        targets = [target]
+    for download_target in targets:
+        try:
+            result = download_model(settings, target=download_target, force=force)
+        except ModelError as error:
+            print(f"HIBA: {error}", file=sys.stderr)
             return 1
-        target = "embedding"
-    if target == "llm":
-        print(
-            "HIBA: az LLM modell letöltése még nem implementált "
-            "(továbbfejlesztési lehetőség). Jelenleg csak az embedding modell "
-            "tölthető: rag-api model download embedding",
-            file=sys.stderr,
-        )
-        return 1
-    try:
-        result = download_model(settings, force=force)
-    except ModelError as error:
-        print(f"HIBA: {error}", file=sys.stderr)
-        return 1
-    if result.reused:
-        print(f"A modell már letöltve ({result.file}): {result.target}")
-        return 0
-    print(f"Kész: {result.file} letöltve ide: {result.target}")
-    print(f"  forrás: {result.repo}@{result.revision[:12]}")
-    print(f"  méret: {result.size_bytes / (1024 * 1024):.1f} MB (sha256 ellenőrizve)")
+        if result.reused:
+            print(f"A modell már letöltve ({result.file}): {result.target}")
+            continue
+        print(f"Kész: {result.file} letöltve ide: {result.target}")
+        print(f"  forrás: {result.repo}@{result.revision[:12]}")
+        print(f"  méret: {result.size_bytes / (1024 * 1024):.1f} MB (sha256 ellenőrizve)")
     return 0
 
 
@@ -154,6 +141,11 @@ def run_index(settings: Settings, embeddings=None) -> int:
     from rag_api.store.indexing import IndexBuildError, build_index
 
     try:
+        copied = bootstrap_corpus(settings)
+        if copied:
+            print(
+                f"Üres data/markdown — {copied} jogszabály-md átmásolva a source/markdown-ból"
+            )
         result = build_index(settings, embeddings or build_embeddings(settings))
     except (ChunkingError, IndexBuildError) as error:
         print(f"HIBA: {error}", file=sys.stderr)

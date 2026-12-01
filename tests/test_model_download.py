@@ -182,3 +182,82 @@ def test_force_ujraletoltes(tmp_path, monkeypatch):
     result = mdl.download_model(settings, force=True)
     assert not result.reused
     assert result.target.read_bytes() == CONTENT
+
+
+# --- LLM target letöltés ---
+
+LLM_TREE_ENTRY = {
+    "path": "teszt-llm-Q4_K_M.gguf",
+    "size": len(CONTENT),
+    "lfs": {"oid": SHA, "size": len(CONTENT)},
+}
+
+
+def make_llm_settings(tmp_path):
+    return Settings(
+        models_dir=tmp_path / "models",
+        llm_model_repo="teszt/llm-gguf",
+        llm_model_file="teszt-llm-Q4_K_M.gguf",
+        llm_model_revision="rev",
+    )
+
+
+def llm_target(tmp_path):
+    settings = make_llm_settings(tmp_path)
+    return settings.models_dir / settings.llm_model_repo / settings.llm_model_file
+
+
+def patched_llm_download(monkeypatch, chunks, tree=[LLM_TREE_ENTRY]):
+    patch_urlopen(
+        monkeypatch,
+        {
+            "https://huggingface.co/api/models/": lambda url: Response(tree),
+            "https://huggingface.co/teszt/": lambda url: Response(None, chunks=chunks),
+        },
+    )
+
+
+def test_llm_letoltes_sikeres_pin_alapjan(tmp_path, monkeypatch):
+    patched_llm_download(monkeypatch, [CONTENT])
+    result = mdl.download_model(make_llm_settings(tmp_path), target="llm")
+    # a célútvonal az LLM pin-ből {models_dir}/{repo}/{fájl}
+    assert result.target == llm_target(tmp_path)
+    assert result.target.read_bytes() == CONTENT
+    assert result.repo == "teszt/llm-gguf"
+    assert result.file == "teszt-llm-Q4_K_M.gguf"
+    assert not result.reused
+    assert not list(result.target.parent.glob("*.part"))  # atomi: nincs maradék
+
+
+def test_llm_ujrafelhasznalas_nem_hiv_apiat(tmp_path, monkeypatch):
+    settings = make_llm_settings(tmp_path)
+    target = llm_target(tmp_path)
+    target.parent.mkdir(parents=True)
+    target.write_bytes(CONTENT)
+
+    def bocteszt(url):
+        raise AssertionError("reuse útvonal nem hívhat hálózatot")
+
+    monkeypatch.setattr(mdl.urllib.request, "urlopen", bocteszt)
+    result = mdl.download_model(settings, target="llm")
+    assert result.reused
+    assert result.target == target
+
+
+def test_llm_checksum_eltieres_torli_a_reszleges_fajlt(tmp_path, monkeypatch):
+    patched_llm_download(
+        monkeypatch, [CONTENT], tree=[{**LLM_TREE_ENTRY, "lfs": {"oid": "rossz", "size": 1}}]
+    )
+    with pytest.raises(mdl.ModelError, match="sha256"):
+        mdl.download_model(make_llm_settings(tmp_path), target="llm")
+    assert not llm_target(tmp_path).exists()
+    assert not list(llm_target(tmp_path).parent.glob("*.part"))
+
+
+def test_embedding_target_mindig_az_embedding_pin_kovi(tmp_path, monkeypatch):
+    """Az explicit `embedding` target az embedding modellt tölti, use_local_llm-től függetlenül."""
+    patched_download(monkeypatch, [CONTENT])
+    settings = make_settings(tmp_path)
+    result = mdl.download_model(settings, target="embedding")
+    assert result.target == mdl.model_target(settings)
+    assert result.target.read_bytes() == CONTENT

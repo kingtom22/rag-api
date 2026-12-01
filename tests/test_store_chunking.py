@@ -82,3 +82,21 @@ def test_size_cap_respected(tmp_path: Path):
     chunks = chunk_markdown(tmp_path)
     assert len(chunks) > 1
     assert all(len(c.page_content) <= 1200 for c in chunks)
+
+
+def test_jegyzetfajlok_kimaradnak_a_korpuszbol(tmp_path: Path):
+    (tmp_path / "2012_ev_I_Mt.md").write_text(FIXTURE, encoding="utf-8")
+    (tmp_path / "HUMANS.md").write_text("# Személyes jegyzet\n\nne ez legyen az index", encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("# Agent jegyzet", encoding="utf-8")
+
+    chunks = chunk_markdown(tmp_path)
+
+    stems = {c.metadata["document"] for c in chunks}
+    assert stems == {"2012_ev_I_Mt"}, "csak a jogszabály-md-ből készül chunk"
+
+
+def test_csak_jegyzetfajlbol_nincs_index(tmp_path: Path):
+    (tmp_path / "AGENTS.md").write_text("# jegyzet", encoding="utf-8")
+
+    with pytest.raises(ChunkingError):
+        chunk_markdown(tmp_path)

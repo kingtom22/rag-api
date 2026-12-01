@@ -13,6 +13,7 @@ def test_defaults(tmp_path, monkeypatch):
         "EMBEDDING_MODEL_REVISION", "USE_LOCAL_LLM", "EMBEDDING_ENDPOINT",
         "LLM_ENDPOINT", "API_KEY", "CHROMA_DIR", "COLLECTION_NAME",
         "RETRIEVAL_TOP_K", "RETRIEVAL_MAX_DISTANCE", "LLM_MODEL", "LLM_TIMEOUT", "RAG_PIPELINE",
+        "LLM_MODEL_REPO", "LLM_MODEL_FILE", "LLM_MODEL_REVISION",
     ):
         monkeypatch.delenv(name, raising=False)
     settings = Settings()
@@ -38,6 +39,48 @@ def test_defaults(tmp_path, monkeypatch):
     assert settings.llm_model == ""
     assert settings.llm_timeout == 60.0
     assert settings.pipeline_mode == "rag"
+    # LLM modell pin (a lokális LLM letöltése és modell-név defaultja)
+    assert settings.llm_model_repo == "ggml-org/Qwen3.5-4B-GGUF"
+    assert settings.llm_model_file == "Qwen3.5-4B-Q4_K_M.gguf"
+    assert len(settings.llm_model_revision) == 40  # HF commit sha
+
+
+def test_lokalis_llm_ures_modellnev_pinbol_defaultol(tmp_path, monkeypatch):
+    """use_local_llm=true + üres LLM_MODEL: a modell-név a pinált fájl neve lesz.
+
+    A llama-server a chat `model` mezőt figyelmen kívül hagyja, az SDK viszont
+    megköveteli — a default a pinált GGUF kiterjesztés nélküli neve.
+    """
+    monkeypatch.chdir(tmp_path)  # a tmp-ben nincs .env
+    for name in ("LLM_MODEL", "USE_LOCAL_LLM", "LLM_MODEL_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(use_local_llm=True)
+    assert settings.llm_model == "Qwen3.5-4B-Q4_K_M"
+
+
+def test_lokalis_llm_modellnev_default_koveti_a_pin_filet(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ("LLM_MODEL", "USE_LOCAL_LLM"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(use_local_llm=True, llm_model_file="Mas-Modell-Q4_K_M.gguf")
+    assert settings.llm_model == "Mas-Modell-Q4_K_M"
+
+
+def test_lokalis_llm_explicit_modellnev_felulirja_a_defaultot(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ("LLM_MODEL", "USE_LOCAL_LLM"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(use_local_llm=True, llm_model="explicit-modell")
+    assert settings.llm_model == "explicit-modell"
+
+
+def test_felhos_llm_ures_modellnev_marad_ures(tmp_path, monkeypatch):
+    """use_local_llm=false: az üres modell-név marad üres (a serve ilyenkor nem indul)."""
+    monkeypatch.chdir(tmp_path)
+    for name in ("LLM_MODEL", "USE_LOCAL_LLM"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(use_local_llm=False)
+    assert settings.llm_model == ""
 
 
 def test_engine_env_override(monkeypatch):

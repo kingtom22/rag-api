@@ -94,3 +94,49 @@ def test_hianyzo_tartalom_ertelmes_hibat_ad():
     with pytest.raises(ConversionError) as excinfo:
         convert_html("<html><body><p>nincs konténer benne</p></body></html>")
     assert "tartalom" in str(excinfo.value)
+
+
+# --- bootstrap_corpus: üres data/markdown feltöltése a source/markdown-ból ---
+
+from rag_api.config import Settings  # noqa: E402
+from rag_api.ingestion.convert import bootstrap_corpus  # noqa: E402
+
+
+def test_bootstrap_masol_ha_csak_jegyzet_van(tmp_path):
+    src = tmp_path / "source" / "markdown"
+    src.mkdir(parents=True)
+    (src / "2012_ev_I_Mt.md").write_text("# Mt.\n\n1. § szöveg", encoding="utf-8")
+    (src / "1991_ev_IV_Flt.md").write_text("# Flt.\n\n1. § szöveg", encoding="utf-8")
+    (src / "HUMANS.md").write_text("# személyes jegyzet", encoding="utf-8")
+    md = tmp_path / "data" / "markdown"
+    md.mkdir(parents=True)
+
+    copied = bootstrap_corpus(Settings(source_dir=tmp_path / "source", markdown_dir=md))
+
+    assert copied == 2
+    assert (md / "2012_ev_I_Mt.md").exists()
+    assert (md / "1991_ev_IV_Flt.md").exists()
+    assert not (md / "HUMANS.md").exists(), "a jegyzetfájl nem kerül be a korpuszba"
+
+
+def test_bootstrap_noop_ha_van_korpusz(tmp_path):
+    src = tmp_path / "source" / "markdown"
+    src.mkdir(parents=True)
+    (src / "2012_ev_I_Mt.md").write_text("# Mt.", encoding="utf-8")
+    md = tmp_path / "data" / "markdown"
+    md.mkdir(parents=True)
+    (md / "sajat_korpusz.md").write_text("# saját", encoding="utf-8")
+
+    copied = bootstrap_corpus(Settings(source_dir=tmp_path / "source", markdown_dir=md))
+
+    assert copied == 0
+    assert [p.name for p in md.glob("*.md")] == ["sajat_korpusz.md"]
+
+
+def test_bootstrap_ures_forras_nem_dob_hibat(tmp_path):
+    md = tmp_path / "data" / "markdown"
+    md.mkdir(parents=True)
+
+    copied = bootstrap_corpus(Settings(source_dir=tmp_path / "source", markdown_dir=md))
+
+    assert copied == 0  # a hibát majd a chunking nevesíti

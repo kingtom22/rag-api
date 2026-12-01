@@ -54,7 +54,7 @@ a `rag-api model download` tölti le a Hugging Face-ről:
 ```
 rag-api model download            # default: az embedding modell
 rag-api model download embedding  # explicit: csak az embedding modell
-rag-api model download llm        # LLM letöltés — még NEM implementált
+rag-api model download llm        # LLM modell letöltése (~3 GB)
 rag-api model download --force    # újraletöltés, ha már megvan
 ```
 
@@ -65,15 +65,17 @@ rag-api model download --force    # újraletöltés, ha már megvan
   közben sha256-tal ellenőrzött (a HF API-ból publikált összeggel), és atomi:
   megszakadt letöltés nem hagy részleges fájlt. Azonos pin mellett, ha a fájl
   már megvan, a parancs nem tölt le újra (`--force` felülírja).
-- **Dinamikus default:** target nélkül a `USE_LOCAL_LLM` környezeti változó
-  dönt — `false` (alap) esetén az embedding modell töltődik; `true` esetén a
-  default az LLM modellt is igényelné, ami még nem implementált, ezért a
-  parancs letöltés nélkül, érthető hibával zár.
-- **`llm` target — továbbfejlesztési lehetőség:** a lokális LLM (tervezett:
-  Qwen3.5-4B Q4_K_M, ~2,4 GB; részletes indoklás és kiesett jelöltek:
+- **`llm` target:** a `Settings`-ben rögzített LLM pin alapján tölti a
+  [ggml-org/Qwen3.5-4B-GGUF](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF)
+  repóból a `Qwen3.5-4B-Q4_K_M.gguf` fájlt (rögzített commit revision, ~3 GB;
+  indoklás és kiesett jelöltek:
   [docs/research/local-llm-hungarian-rag.md](research/local-llm-hungarian-rag.md))
-  letöltése a későbbi change-ekkel épül be ugyanennek a parancsnak az
-  `llm` targetjére; ma a parancs nevesített hibával zár.
+  — ugyanazzal a sha256-ellenőrzött, atomi letöltési és újrahasznosítási
+  viselkedéssel, mint az embedding target.
+- **Dinamikus default:** target nélkül a `USE_LOCAL_LLM` környezeti változó
+  dönt — `false` (alap) esetén az embedding modell töltődik; `true` esetén
+  az alapértelmezett halmaz mindkét modell (embedding, majd llm), a már
+  letöltött fájl újratiletöltés nélkül újrahasznosul.
 
 **Igények és korlátok:** az első letöltéshez internet és Hugging Face-elérés
 kell. A pin a `Settings`-ben (`EMBEDDING_MODEL_REPO` / `EMBEDDING_MODEL_FILE` /
@@ -103,6 +105,14 @@ collection metaadatába bekerül a pinált modell identitása
 `/embeddings`-ét, felhős szolgáltató esetén ugyanez a kliens, csak más
 konfigurációval.
 
+**Friss klónban a korpusz magától megvan:** ha a `data/markdown`-ben nincs
+jogszabály-md (egyenlőre csak a személyes jegyzetfájl lehet ott), az
+indexelés előtt az `rag-api index` átmásolja a verziókezelt
+`source/markdown/*.md` fájlokat — a `rag-api convert` csak akkor kell, ha
+a `source/html`-ből újragenerálod a markdown-eket. A személyes jegyzetfájl
+(`HUMANS.md`/`AGENTS.md`) sosem kerül az indexbe: a chunking mindkét néven
+kizárja.
+
 **Beállítások (a `Settings` teljes mezőlistája, mind felülírható env-vel
 vagy `.env`-fel):**
 
@@ -120,7 +130,8 @@ vagy `.env`-fel):**
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | az API címe |
 | `ENGINE_TAG` / `ENGINE_DIR` | `b12816` / `tools/llama-cpp` | llama.cpp motor pin és telepítés |
 | `MODELS_DIR` | `tools/models` | letöltött GGUF modellfájlok |
-| `USE_LOCAL_LLM` / `LLM_ENDPOINT` | `false` / `http://127.0.0.1:8082/v1` | az LLM mód kapcsolója és a chat-végpont base URL-je (a `/v1` a base része, ahogy az embeddingnél is) |
+| `LLM_MODEL_REPO` / `_FILE` / `_REVISION` | ggml-org Qwen3.5-4B pin | a lokális LLM modell identitása (`rag-api model download llm`); üres `LLM_MODEL` ebből defaultol lokális módban |
+| `USE_LOCAL_LLM` / `LLM_ENDPOINT` | `false` / `http://127.0.0.1:8082/v1` | az LLM mód kapcsolója és a chat-végpont base URL-je (a `/v1` a base része, ahogy az embeddingnél is). Default `false` — a fejlesztés felhős LLM-mel történt (lásd `.env.example`) |
 | `LLM_MODEL` | *(nincs default)* | a válaszgeneráló chat-modell azonosítója (GLM Coding Plan: `glm-5.3-flash`); üresen a `serve` rag módban nem indul el |
 | `LLM_TIMEOUT` | `60` | a chat-hívás határideje másodpercben (a GLM kötelező thinking módja miatt nagylelkű) |
 | `RAG_PIPELINE` | `rag` | `rag` = valódi RAG-gráf, `stub` = modell nélküli helyettesítő (offline demó, HTTP-teszt) |
@@ -189,19 +200,28 @@ Megjegyzések:
 
 ```
 rag-api engine download                                        # 1. llama.cpp motor (~40 MB)
-rag-api model download                                         # 2. embedding modell (~609 MB)
-llama-server --embeddings -m tools/models/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf --port 8081   # 3. kézi indítás
-rag-api index                                                  # 4. vektorindex (~2400 chunk)
-rag-api serve                                                  # 5. API a 8000-es porton
+rag-api model download                                         # 2. mindkét modell (~609 MB + ~3 GB)
+llama-server --embeddings -m tools/models/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf --port 8081   # 3. embedding szerver
+llama-server -m tools/models/ggml-org/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf --port 8082 -c 8192 --reasoning-budget 0                      # 4. chat szerver
+rag-api index                                                  # 5. vektorindex (~2400 chunk)
+rag-api serve                                                  # 6. API a 8000-es porton
 ```
 
-A 3. lépés a letöltött `llama-server` binárissal fut (pl.
-`tools/llama-cpp/b12816/llama-server.exe`); az embedding szerver a
-`EMBEDDING_ENDPOINT`-on válaszol, az alkalmazást nem kell külön
-konfigurálni. A válaszgenerálás alapból a konfigurált felhős LLM-et hívja
-(`LLM_ENDPOINT` + `LLM_MODEL` + `API_KEY`); a lokális LLM szerver (a 8082-es
-porton) a későbbi LLM change-ekkel válik használhatóvá — ma nem része a
-lokális módnak.
+A 3. és 4. lépés a letöltött `llama-server` binárissal fut (pl.
+`tools/llama-cpp/b12816/llama-server.exe`); a végpontok az
+`EMBEDDING_ENDPOINT`-en és az `LLM_ENDPOINT`-en válaszolnak, az alkalmazást
+külön konfigurálni nem kell. A 4. lépés `-c 8192`-je a kontextus-ablak:
+4 chunk kontextusa (~2k token) plusz az 1024-es kimeneti keret fér bele; a
+`--reasoning-budget 0` a Qwen3.5 alapból bekapcsolt thinking módját kapcsolja
+ki — a RAG-kérdésekre a válasz kivonatoló, a thinking önmagában túlfogyasztaná
+az 1024-es keretet és üres választ adna (élesben ellenőrizve).
+A chat szerverhez `API_KEY` nem kell; `USE_LOCAL_LLM=true` (pl. a `.env`-ben)
+mellett az üres `LLM_MODEL` is működik: a modell-név a pinált fájl nevéből
+(`Qwen3.5-4B-Q4_K_M`) defaultol — a llama-server a chat `model` mezőjét úgyis
+figyelmen kívül hagyja. A két futtatási mód közti váltás tehát kizárólag
+konfiguráció: a felhős módhoz `USE_LOCAL_LLM=false` + `LLM_ENDPOINT` +
+`LLM_MODEL` + `API_KEY`, a lokálishoz `USE_LOCAL_LLM=true` — alkalmazáslogika
+nem változik.
 
 ## Docker futtatás (publikált image)
 
@@ -211,6 +231,14 @@ indexelés nélkül is kiszolgálja a `/ask`-ot. A kép Docker Hardened Image
 alapú (`dhi.io/python:3.14-debian13`, Debian 13, nonroot, shell nélküli
 runtime — a base image lehúzásához egyszer be kell jelentkezni egy ingyenes
 Docker-fiókkal: `docker login dhi.io`).
+
+**Nem kell buildelni:** a kép a kész vektoradatbázissal együtt van publikálva,
+az alábbi pull + run elegendő. A repóból `docker build` friss klónból **nem
+működik** — a `data/chroma` szándékosan nincs verziókezelve, mert az indexet
+élő `EMBEDDING_ENDPOINT` építi (`rag-api index`), ami build alatt nem
+futtatható. A Dockerfile ezért a build legelején ellenőrzi a kész indexet, és
+hiánya esetén — a lassú lépések előtt — a két lehetőséget (publikált image
+vagy helyi indexelés) nevesítő hibaüzenettel áll le.
 
 ```
 docker pull kingtom22/rag-api:0.1.0
@@ -242,19 +270,19 @@ A lokális mód fejlesztése és használata egy Lenovo laptopon történik:
 AMD Ryzen 7 5700U (8C/16T), Radeon Vega 8 iGPU, **16 GB DDR4 össz-RAM**,
 Windows 11 Pro + WSL2. Ez a következőket jelenti:
 
-- **Memória-igény:** embedding (~0,6 GB) + LLM Q4 (~2,4 GB) + KV cache
-  együtt ~3,5 GB — belefér, de más nagy memóriafaló alkalmazások
-  (böngésző, IDE) mellett érdemes bőven szabad RAM-mal indítani
-  (jelenlegi gépen nyugodt állapotban ~10 GB foglalt).
+- **Memória-igény:** embedding (~0,6 GB) + LLM Q4_K_M (~3 GB, l. a pinált
+  `Qwen3.5-4B-Q4_K_M.gguf`) + KV cache együtt ~4 GB — belefér, de más nagy
+  memóriafaló alkalmazások (böngésző, IDE) mellett érdemes bőven szabad
+  RAM-mal indítani (jelenlegi gépen nyugodt állapotban ~10 GB foglalt).
 - **WSL2 korlát:** a WSL2 alapértelmezetten a fizikai RAM ~50%-át kapja
   (~7,4 GB); ennél több kell, ha a motor Dockerben/WSL2-ben fut, akkor
   `.wslconfig`-be `memory=10GB` (vagy több) kell. A legegyszerűbb út a
   llama.cpp **natív Windows-os futtatása** (a Vulkan buildhez elég az
   Adrenalin driver).
-- **Várt sebesség:** Vega 8 iGPU-n becsült ~3–6 token/s generálás 4B Q4
-  modellel (~1–2 perc egy 300–400 tokenes, kontextusba ágyazott válasz).
-  Ez a lokális mód ismert, elfogadott korlátja; az elsődleges (felhős)
-  mód nem érintett.
+- **Várt sebesség:** Vega 8 iGPU-n + CPU-n mért ~8 token/s generálás 4B Q4_K_M
+  modellel, thinking nélkül (valós /ask mérés: 35 s teljes válaszidő a 8000-es
+  API-n át, 713 tokenes kontextussal). Ez a lokális mód ismert, elfogadott
+  korlátja; az elsődleges (felhős) mód nem érintett.
 
 ## Ismert korlátok és egyszerűsítések (vektortár)
 
@@ -272,17 +300,23 @@ Windows 11 Pro + WSL2. Ez a következőket jelenti:
   mért érték: a korpuszon belüli kérdések legjobb cosine távolsága 0.32–0.58,
   a korpuszon kívüliéké 0.62–0.75 — a küszöb a két klaszter közé került.
   A DEBUG szintű távolságnapló az új hangolás eszköze.
-- **A válaszgeneráló LLM a GLM Coding Plan** (`glm-5.3-flash`): a FlashX/
+- **A válaszgeneráló LLM felhősben a GLM Coding Plan** (`glm-5.3-flash`): a FlashX/
   `-legal` változatok a plánban egyelőre nem elérhetők (csak feltöltött
   egyenleggel). A kötelező thinking mód miatt a válaszidő 3–6 másodperc, és
   a thinking tokenek a `max_tokens`-ba számolódnak — a gráf ezért 1024-es
   kimeneti limittel hív.
+- **A lokális LLM** (`USE_LOCAL_LLM=true`, ggml-org Qwen3.5-4B Q4_K_M): a teljes
+  RAG-folyamat API-kulcs nélkül fut — élesben ellenőrizve: magyarul korrekt,
+  Mtk.-hivatkozásos válasz ~35 s alatt. A fejlesztőgép hardverén ez így is
+  lassabb, mint a felhős modell 3–6 másodperce, és a válaszminőség is gyengébb
+  lehet. A default ezért `false` (a fejlesztés felhős LLM-mel történt, lásd
+  `.env.example`); a lokális mód a feladatkiírás §4-es ingyenes alternatívája.
+  Az llama-server indítása kézi (fent, 4. lépés) —
+  tudatos simplifikáció, az embedding szerver is kézi indítású.
 - **Forrás = kontextus-szintű attribúció:** a forráslista a kontextusba tett
   chunkekből készül (deduplikálva), nem az LLM citációiból — egy chunk
   szerepelhet a források között anélkül, hogy a válasz konkrétan rá
   támaszkodott volna.
-- **A lokális LLM** (llama-serverrel, a 8082-es porton) még nem része a
-  lokális módnak — az LLM modell letöltése későbbi change.
 
 ## Skálázás és párhuzamos felhasználók (vektortár nézőpontból)
 

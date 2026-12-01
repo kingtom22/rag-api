@@ -133,22 +133,35 @@ def fake_model_result(tmp_path, reused=False):
 
 
 def test_model_download_default_embedding(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(cli, "download_model", lambda settings, **kw: fake_model_result(tmp_path))
+    targets = []
+
+    def fakl(settings, **kw):
+        targets.append(kw["target"])
+        return fake_model_result(tmp_path)
+
+    monkeypatch.setattr(cli, "download_model", fakl)
     assert run_model_download(Settings(models_dir=tmp_path)) == 0
+    # default target nélkül, use_local_llm=false: csak az embedding modell
+    assert targets == ["embedding"]
     out = capsys.readouterr().out
     assert "Kész" in out
     assert "Q8_0.gguf" in out
     assert "sha256 ellenőrizve" in out
 
 
-def test_model_download_default_use_local_llm_le_hiba(tmp_path, capsys, monkeypatch):
-    def bocteszt(settings, **kw):
-        raise AssertionError("nem implementált eset nem hívhat letöltést")
+def test_model_download_default_use_local_llm_mindket_modellt_toltesi(tmp_path, capsys, monkeypatch):
+    """Target nélkül use_local_llm=true: az alapértelmezett halmaz mindkét modell (D6)."""
+    targets = []
 
-    monkeypatch.setattr(cli, "download_model", bocteszt)
+    def fakl(settings, **kw):
+        targets.append(kw["target"])
+        return fake_model_result(tmp_path)
+
+    monkeypatch.setattr(cli, "download_model", fakl)
     settings = Settings(models_dir=tmp_path, use_local_llm=True)
-    assert run_model_download(settings) == 1
-    assert "még nem implementált" in capsys.readouterr().err
+    assert run_model_download(settings) == 0
+    assert targets == ["embedding", "llm"]
+    assert capsys.readouterr().out.count("Kész") == 2
 
 
 def test_model_download_explicit_embedding(tmp_path, capsys, monkeypatch):
@@ -157,15 +170,27 @@ def test_model_download_explicit_embedding(tmp_path, capsys, monkeypatch):
     assert "Kész" in capsys.readouterr().out
 
 
-def test_model_download_explicit_llm_hiba(tmp_path, capsys, monkeypatch):
-    def bocteszt(settings, **kw):
-        raise AssertionError("nem implementált eset nem hívhat letöltést")
+def test_model_download_explicit_llm(tmp_path, capsys, monkeypatch):
+    """Az explicit `llm` target letölt — függetlenül a use_local_llm beállítástól."""
+    seen = {}
 
-    monkeypatch.setattr(cli, "download_model", bocteszt)
+    def fakl(settings, **kw):
+        seen["target"] = kw.get("target")
+        return fake_model_result(tmp_path)
+
+    monkeypatch.setattr(cli, "download_model", fakl)
+    assert run_model_download(Settings(models_dir=tmp_path), target="llm") == 0
+    assert seen["target"] == "llm"
+    assert "Kész" in capsys.readouterr().out
+
+
+def test_model_download_llm_hiba_atadodik(tmp_path, capsys, monkeypatch):
+    def raise_model(settings, **kw):
+        raise ModelError("A pin nem található (teszt)")
+
+    monkeypatch.setattr(cli, "download_model", raise_model)
     assert run_model_download(Settings(models_dir=tmp_path), target="llm") == 1
-    err = capsys.readouterr().err
-    assert "még nem implementált" in err
-    assert "továbbfejlesztési" in err
+    assert "HIBA" in capsys.readouterr().err
 
 
 def test_model_download_ujrafelhasznalas(tmp_path, capsys, monkeypatch):
@@ -185,7 +210,7 @@ def test_model_download_hiba(tmp_path, capsys, monkeypatch):
     assert "HIBA" in capsys.readouterr().err
 
 
-def test_main_cseréli_a_kódolhatatlan_jeleket(monkeypatch):
+def test_main_cseréli_a_kódolhatatlan_jeleket(tmp_path, monkeypatch):
     """A main() állítsa be az errors="replace"-et mindkét streamre (ő, ű miatt)."""
     import io
 
@@ -201,15 +226,18 @@ def test_main_cseréli_a_kódolhatatlan_jeleket(monkeypatch):
     monkeypatch.setattr(cli.sys, "stdout", out)
     monkeypatch.setattr(cli.sys, "stderr", err)
     monkeypatch.setattr("sys.argv", ["rag-api", "model", "download", "llm"])
+    monkeypatch.setattr(cli, "download_model", lambda settings, **kw: ModelDownloadResult(
+        repo="teszt/llm", revision="r" * 40, file="modell.gguf",
+        target=tmp_path / "modell.gguf", size_bytes=1024, reused=False,
+    ))
     try:
         cli.main()
         code = None
     except SystemExit as exit_exc:
         code = exit_exc.code
-    assert code == 1
+    assert code == 0
     assert out.cfg == {"errors": "replace"}
     assert err.cfg == {"errors": "replace"}
-    assert "nem implementált" in err.getvalue()
 
 
 # --- serve (mockolt preflighttal és uvicornnal) ---
